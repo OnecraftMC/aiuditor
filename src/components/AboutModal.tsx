@@ -1,0 +1,81 @@
+"use client";
+
+import { X } from "lucide-react";
+
+interface AboutModalProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+export function AboutModal({ open, onClose }: AboutModalProps) {
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-[1px]"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-lg rounded-2xl border border-border bg-surface p-6 shadow-xl space-y-4"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-semibold text-ink">Tentang Humanizer Audit</h2>
+            <p className="text-sm font-medium text-emerald mt-0.5">app by hapis</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-muted hover:bg-[#F2F0EB] hover:text-ink transition"
+            aria-label="Tutup dialog"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <p className="text-sm text-muted leading-relaxed">
+          <strong className="text-ink">Humanizer Audit</strong> adalah aplikasi web{" "}
+          <strong className="text-ink">gratis sepenuhnya</strong> tanpa langganan, tanpa
+          batas paket, dan tanpa login. Aplikasi ini menggabungkan pemindai heuristik
+          gaya tulis dengan 3 AI auditor paralel yang ditenagai oleh skill{" "}
+          <span className="font-mono text-xs bg-[#F1EFEA] px-1.5 py-0.5 rounded text-ink">
+            blader/humanizer v5.0.2
+          </span>{" "}
+          (26 pola tulisan AI dalam kategori A–F).
+        </p>
+
+        <div className="rounded-xl border border-border bg-[#F9F8F5] p-3.5 space-y-2 text-xs">
+          <p className="font-semibold text-ink">Konfigurasi Environment Variables (Vercel)</p>
+          <p className="text-muted">
+            Semua kunci API disimpan aman di sisi server. Tambahkan variabel berikut di{" "}
+            <strong className="text-ink">Project Settings → Environment Variables</strong>:
+          </p>
+          <pre className="rounded-lg bg-[#1E2220] text-[#E6F4EE] p-3 overflow-x-auto font-mono text-[11px] leading-relaxed">
+{`AI_API_URL=https://api-provider-kamu/v1
+AI_API_KEY=sk-...
+AI_MODEL_1=id-model-auditor-1
+AI_MODEL_2=id-model-auditor-2
+AI_MODEL_3=id-model-auditor-3`}
+          </pre>
+        </div>
+
+        <p className="text-xs text-muted leading-relaxed">
+          Catatan transparansi: skor persentase mengukur kemiripan terhadap pola gaya
+          tulis AI, bukan bukti forensik mutlak asal-usul sebuah teks.
+        </p>
+
+        <div className="flex items-center justify-between pt-2 border-t border-border">
+          <span className="text-xs text-muted">100% Gratis · Open Setup · app by hapis</span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-1.5 rounded-lg bg-emerald text-white text-sm font-medium hover:bg-emerald-dark transition"
+          >
+            Tutup
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
