@@ -6,6 +6,7 @@ import {
   Copy,
   Download,
   FileText,
+  Github,
   Info,
   Loader2,
   RotateCcw,
@@ -120,7 +121,7 @@ export function AuditWorkspace() {
             `- **Pola #${f.patternId} (${f.category}, ${f.severity})** — "${f.quote}"\n  - Catatan (${f.auditorName}): ${f.issue}\n  - Saran: ${f.suggestion}`
         )
         .join("\n");
-      content = `# Laporan Humanizer Audit\n> app by hapis · gratis sepenuhnya · blader/humanizer v5.0.2\n\n- **Indikasi Gaya AI:** ${result.finalAiPercentage}% (${result.riskLevel})\n- **Heuristik Teks:** ${result.scoringBreakdown.heuristicScore}%\n- **Konsensus Auditor:** ${result.scoringBreakdown.auditorConsensusScore ?? "N/A"}%\n\n## Temuan\n${findingsMd || "Tidak ada temuan signifikan."}\n\n## Versi Perbaikan\n${result.combinedRewrite || "(Belum tersedia — pastikan 3 env model sudah diatur di Vercel)"}\n`;
+      content = `# Laporan Humanizer Audit\n> app by hapis · https://github.com/OnecraftMC · blader/humanizer v5.0.2\n\n- **Indikasi Gaya AI:** ${result.finalAiPercentage}% (${result.riskLevel})\n- **Heuristik Teks:** ${result.scoringBreakdown.heuristicScore}%\n- **Konsensus Auditor:** ${result.scoringBreakdown.auditorConsensusScore ?? "N/A"}%\n\n## Temuan\n${findingsMd || "Tidak ada temuan signifikan."}\n\n## Versi Perbaikan\n${result.combinedRewrite || "(Belum tersedia — pastikan 3 env model sudah diatur di Vercel)"}\n`;
       mime = "text/markdown";
     }
 
@@ -141,9 +142,11 @@ export function AuditWorkspace() {
       <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur">
         <div className="max-w-[1400px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="h-9 w-9 rounded-xl bg-emerald flex items-center justify-center text-white font-bold text-sm shrink-0">
-              HA
-            </div>
+            <img
+              src="/logo.png"
+              alt="Humanizer Audit logo"
+              className="h-9 w-9 rounded-xl border border-border object-cover bg-white shrink-0"
+            />
             <div className="leading-tight min-w-0">
               <div className="flex items-center gap-2">
                 <h1 className="text-base font-bold text-ink truncate">
@@ -153,13 +156,11 @@ export function AuditWorkspace() {
                   v5.0.2
                 </span>
               </div>
-              <p className="text-[11px] text-muted truncate">
-                Gratis sepenuhnya · app by hapis
-              </p>
+              <p className="text-[11px] text-muted truncate">app by hapis</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <button
               type="button"
               onClick={() => setAboutOpen(true)}
@@ -188,6 +189,17 @@ export function AuditWorkspace() {
                   : "Mode Heuristik (Env Belum Diatur)"
                 : "Mengecek Env..."}
             </button>
+
+            <a
+              href="https://github.com/OnecraftMC"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-surface text-xs font-medium text-ink hover:bg-[#F3F1EC] transition"
+              title="GitHub OnecraftMC"
+            >
+              <Github className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">GitHub</span>
+            </a>
 
             <button
               type="button"
@@ -500,10 +512,22 @@ export function AuditWorkspace() {
       {/* Footer */}
       <footer className="border-t border-border bg-surface/60">
         <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
-          <span>
-            <strong className="text-ink font-medium">Humanizer Audit</strong> · app by
-            hapis · Gratis sepenuhnya tanpa langganan
-          </span>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>
+              <strong className="text-ink font-medium">Humanizer Audit</strong> · app by
+              hapis
+            </span>
+            <span>·</span>
+            <a
+              href="https://github.com/OnecraftMC"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-ink/80 hover:text-emerald transition"
+            >
+              <Github className="h-3 w-3" />
+              OnecraftMC
+            </a>
+          </div>
           <span>Berdasarkan pola gaya tulis blader/humanizer v5.0.2</span>
         </div>
       </footer>

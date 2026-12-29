@@ -17,7 +17,10 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: "Humanizer Audit — Detektor Pola AI & 3 AI Auditor (app by hapis)",
   description:
-    "Website gratis tanpa langganan untuk mendeteksi persentase indikasi gaya tulisan AI dengan 3 AI Auditor berbasis skill blader/humanizer v5.0.2.",
+    "Website untuk mendeteksi persentase indikasi gaya tulisan AI dengan 3 AI Auditor berbasis skill blader/humanizer v5.0.2.",
+  icons: {
+    icon: "/logo.png",
+  },
 };
 
 export default function RootLayout({

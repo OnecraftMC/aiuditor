@@ -1,6 +1,6 @@
 "use client";
 
-import { X } from "lucide-react";
+import { ExternalLink, Github, X } from "lucide-react";
 
 interface AboutModalProps {
   open: boolean;
@@ -20,9 +20,16 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">
-          <div>
-            <h2 className="text-lg font-semibold text-ink">Tentang Humanizer Audit</h2>
-            <p className="text-sm font-medium text-emerald mt-0.5">app by hapis</p>
+          <div className="flex items-center gap-3">
+            <img
+              src="/logo.png"
+              alt="Humanizer Audit logo"
+              className="h-10 w-10 rounded-xl border border-border object-cover bg-white shrink-0"
+            />
+            <div>
+              <h2 className="text-lg font-semibold text-ink">Tentang Humanizer Audit</h2>
+              <p className="text-sm font-medium text-emerald mt-0.5">app by hapis</p>
+            </div>
           </div>
           <button
             type="button"
@@ -35,10 +42,8 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
         </div>
 
         <p className="text-sm text-muted leading-relaxed">
-          <strong className="text-ink">Humanizer Audit</strong> adalah aplikasi web{" "}
-          <strong className="text-ink">gratis sepenuhnya</strong> tanpa langganan, tanpa
-          batas paket, dan tanpa login. Aplikasi ini menggabungkan pemindai heuristik
-          gaya tulis dengan 3 AI auditor paralel yang ditenagai oleh skill{" "}
+          <strong className="text-ink">Humanizer Audit</strong> menggabungkan pemindai
+          heuristik gaya tulis dengan 3 AI auditor paralel yang ditenagai oleh skill{" "}
           <span className="font-mono text-xs bg-[#F1EFEA] px-1.5 py-0.5 rounded text-ink">
             blader/humanizer v5.0.2
           </span>{" "}
@@ -65,8 +70,17 @@ AI_MODEL_3=id-model-auditor-3`}
           tulis AI, bukan bukti forensik mutlak asal-usul sebuah teks.
         </p>
 
-        <div className="flex items-center justify-between pt-2 border-t border-border">
-          <span className="text-xs text-muted">100% Gratis · Open Setup · app by hapis</span>
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border">
+          <a
+            href="https://github.com/OnecraftMC"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-ink hover:text-emerald transition"
+          >
+            <Github className="h-3.5 w-3.5" />
+            github.com/OnecraftMC
+            <ExternalLink className="h-3 w-3 opacity-60" />
+          </a>
           <button
             type="button"
             onClick={onClose}

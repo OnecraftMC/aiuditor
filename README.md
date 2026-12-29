@@ -1,6 +1,6 @@
 # Humanizer Audit
 
-> **app by hapis** · 100% gratis sepenuhnya, tanpa langganan, tanpa login.
+> **app by hapis** · GitHub: [OnecraftMC](https://github.com/OnecraftMC)
 
 Aplikasi web siap deploy ke **Vercel** untuk mendeteksi persentase indikasi pola tulisan AI menggunakan:
 1. **Mesin Heuristik Lokal (40% bobot)** — menghitung variasi panjang kalimat (*burstiness*), pengulangan pembuka, kepadatan *em-dash*, diksi klise ID/EN, rasio pasif, dan indikator alami.
@@ -47,3 +47,8 @@ Buka `http://localhost:3000`.
 ## Catatan
 
 Skor persentase yang ditampilkan mengukur kemiripan terhadap pola gaya tulis AI (`blader/humanizer` v5.0.2), bukan bukti forensik mutlak asal-usul suatu teks.
+
+## Credit
+
+- **app by hapis** — [https://github.com/OnecraftMC](https://github.com/OnecraftMC)
+- Pola audit berbasis `blader/humanizer` v5.0.2
