@@ -134,6 +134,10 @@ export interface RewriteVerification {
   scoreDelta: number; // rewriteScore - originalScore (negative = improved)
   rewriteClassification: Classification;
   cleanVerdict: "Bersih" | "Hampir Bersih" | "Perlu Poles Manual";
+  isRegression?: boolean; // true if rewriteScore >= originalScore
+  candidateCount?: number; // how many candidates competed in Best-of-N selection
+  selectedCandidateLabel?: string; // e.g. "Synthesizer #2", "Auditor 3 (Voice Coach)"
+  manualEditTips?: string[]; // surgical human edit tips if not yet clean
   beforeMetrics: RewriteMetricsSnapshot;
   afterMetrics: RewriteMetricsSnapshot;
   remainingCliches: string[];

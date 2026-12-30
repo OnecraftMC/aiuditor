@@ -3,9 +3,12 @@ import { buildAuditorPrompts } from "@/lib/auditor-prompts";
 import { detectLanguage, runHeuristics } from "@/lib/heuristics";
 import { callAuditor } from "@/lib/llm-client";
 import {
+  buildManualEditTips,
   checkFactPreservation,
+  rankRewriteCandidates,
   runSynthesizerRewrite,
   snapshotMetrics,
+  type RewriteCandidate,
 } from "@/lib/rewriter";
 import { buildAuditResponse, computeHybridScore, mergeFindings } from "@/lib/scoring";
 import { sanitizeText } from "@/lib/text-sanitizer";
@@ -214,23 +217,29 @@ export async function POST(req: NextRequest) {
         let rewriteVerification: RewriteVerification | undefined;
 
         const synthModelId = pickBestRewriteModel(modelIds);
-        const fallbackRewrite =
-          auditors.find((a) => a.auditorId === 3 && a.rewrite)?.rewrite ||
-          auditors.find((a) => a.rewrite)?.rewrite ||
-          "";
+        // Gather existing rewrites from the 3 auditors as free tournament candidates
+        const candidates: RewriteCandidate[] = [];
+        for (const a of auditors) {
+          if (a.status === "ok" && a.rewrite && a.rewrite.trim().length >= 20) {
+            candidates.push({
+              label: `Auditor ${a.auditorId} (${a.roleName.split(": ")[1] || a.roleName})`,
+              text: a.rewrite,
+              source: "auditor_fallback",
+            });
+          }
+        }
 
         if (hasAnyLlm && synthModelId && remainingMs() > 9000) {
-          // STEP 5: Draft rewrite via Master Synthesizer
+          // STEP 5: Draft surgical rewrite via Master Synthesizer
           emit({
             type: "progress",
             step: "rewrite",
             status: "running",
             message: "Menyusun versi perbaikan human-centric",
-            detail: "Menggabungkan semua temuan auditor ke Synthesizer anti-pola AI…",
+            detail: "Menggabungkan temuan 3 auditor (Edit Bedah anti-DIPPER)…",
             percent: 62,
           });
 
-          let method: RewriteVerification["method"] = "synthesizer";
           let iterationsUsed = 1;
           const synth1 = await runSynthesizerRewrite({
             originalText: cleanText,
@@ -247,10 +256,11 @@ export async function POST(req: NextRequest) {
           });
 
           if (synth1.ok && synth1.text) {
-            finalRewriteText = synth1.text;
-          } else {
-            method = "auditor_fallback";
-            finalRewriteText = fallbackRewrite;
+            candidates.push({
+              label: "Synthesizer #1",
+              text: synth1.text,
+              source: "synthesizer",
+            });
           }
 
           emit({
@@ -258,94 +268,85 @@ export async function POST(req: NextRequest) {
             step: "rewrite",
             status: "done",
             message: "Menyusun versi perbaikan human-centric",
-            detail:
-              method === "synthesizer"
-                ? "Draf perbaikan Synthesizer selesai dibuat."
-                : "Menggunakan fallback rekomendasi Auditor 3.",
+            detail: synth1.ok
+              ? `Draf Synthesizer siap — dibandingkan dengan ${candidates.length - 1} kandidat auditor.`
+              : `Synthesizer gagal (${synth1.errorMessage || "error"}) — memakai kandidat auditor.`,
             percent: 70,
           });
 
-          if (finalRewriteText) {
-            // STEP 6: Heuristic Self-Check & Optional Refinement Iteration #2
+          // STEP 6: Best-of-N Tournament & optional refinement #2
+          emit({
+            type: "progress",
+            step: "rewrite_check",
+            status: "running",
+            message: "Menguji versi perbaikan terhadap detektor stilometri",
+            detail: `Menilai ${candidates.length} kandidat dengan detektor mode ${sensitivity} & cek sitasi…`,
+            percent: 73,
+          });
+
+          let ranked = rankRewriteCandidates(cleanText, candidates, sensitivity);
+          let best = ranked[0];
+
+          const needsRefine =
+            best &&
+            (best.metrics.heuristicScore > 20 ||
+              best.metrics.clicheHits.length > 0 ||
+              (best.metrics.sentenceCount >= 3 && best.metrics.cvSentenceLength < 0.4) ||
+              best.factCheck.missingFacts.length > 0);
+
+          if (best && needsRefine && remainingMs() > 17000) {
             emit({
               type: "progress",
               step: "rewrite_check",
               status: "running",
               message: "Menguji versi perbaikan terhadap detektor stilometri",
-              detail: "Mengecek skor heuristik mode agresif, CV kalimat & keutuhan sitasi/angka…",
-              percent: 73,
+              detail: `Kandidat terbaik (${best.label}) masih ${best.metrics.heuristicScore}% — menjalankan Edit Bedah #2…`,
+              percent: 77,
             });
 
-            const sanitizedDraft1 = sanitizeText(finalRewriteText).cleanText;
-            let draftMetrics = runHeuristics(sanitizedDraft1, sensitivity);
-            let draftFacts = checkFactPreservation(cleanText, sanitizedDraft1);
+            const synth2 = await runSynthesizerRewrite({
+              originalText: cleanText,
+              draftToRefine: best.text,
+              register,
+              language,
+              detectedLang,
+              findings: initialMergedFindings,
+              metrics: best.metrics,
+              missingFacts: best.factCheck.missingFacts,
+              modelId: synthModelId,
+              apiUrl,
+              apiKey,
+              timeoutMs: boundedTimeout(14000, 10000),
+              iteration: 2,
+            });
 
-            const needsRefine =
-              draftMetrics.heuristicScore > 20 ||
-              draftMetrics.clicheHits.length > 0 ||
-              draftMetrics.cvSentenceLength < 0.4 ||
-              draftFacts.missingFacts.length > 0;
-
-            if (needsRefine && remainingMs() > 17000) {
-              emit({
-                type: "progress",
-                step: "rewrite_check",
-                status: "running",
-                message: "Menguji versi perbaikan terhadap detektor stilometri",
-                detail: `Skor draf #1 masih ${draftMetrics.heuristicScore}% — menjalankan revisi terarah #2…`,
-                percent: 77,
+            if (synth2.ok && synth2.text) {
+              candidates.push({
+                label: "Synthesizer #2",
+                text: synth2.text,
+                source: "synthesizer",
               });
-
-              const synth2 = await runSynthesizerRewrite({
-                originalText: cleanText,
-                draftToRefine: sanitizedDraft1,
-                register,
-                language,
-                detectedLang,
-                findings: initialMergedFindings,
-                metrics: draftMetrics,
-                missingFacts: draftFacts.missingFacts,
-                modelId: synthModelId,
-                apiUrl,
-                apiKey,
-                timeoutMs: boundedTimeout(14000, 10000),
-                iteration: 2,
-              });
-
-              if (synth2.ok && synth2.text) {
-                const sanitizedDraft2 = sanitizeText(synth2.text).cleanText;
-                const metrics2 = runHeuristics(sanitizedDraft2, sensitivity);
-                const facts2 = checkFactPreservation(cleanText, sanitizedDraft2);
-                // Keep iteration 2 if score improved OR facts recovered without hurting score much
-                const improvedScore = metrics2.heuristicScore < draftMetrics.heuristicScore;
-                const recoveredFacts =
-                  facts2.missingFacts.length < draftFacts.missingFacts.length &&
-                  metrics2.heuristicScore <= draftMetrics.heuristicScore + 5;
-                if (improvedScore || recoveredFacts) {
-                  finalRewriteText = sanitizedDraft2;
-                  draftMetrics = metrics2;
-                  draftFacts = facts2;
-                } else {
-                  finalRewriteText = sanitizedDraft1;
-                }
-                iterationsUsed = 2;
-              } else {
-                finalRewriteText = sanitizedDraft1;
-              }
-            } else {
-              finalRewriteText = sanitizedDraft1;
+              ranked = rankRewriteCandidates(cleanText, candidates, sensitivity);
+              best = ranked[0];
+              iterationsUsed = 2;
             }
+          }
+
+          if (best) {
+            finalRewriteText = best.text;
+            const draftMetrics = best.metrics;
+            const draftFacts = best.factCheck;
 
             emit({
               type: "progress",
               step: "rewrite_check",
               status: "done",
               message: "Menguji versi perbaikan terhadap detektor stilometri",
-              detail: `Heuristik perbaikan: ${draftMetrics.heuristicScore}% (${iterationsUsed} iterasi) · Sitasi/angka utuh: ${draftFacts.preservedCount}/${draftFacts.totalFacts}.`,
+              detail: `Pemenang dari ${ranked.length} kandidat: ${best.label} (${draftMetrics.heuristicScore}% · sitasi ${draftFacts.preservedCount}/${draftFacts.totalFacts}).`,
               percent: 82,
             });
 
-            // STEP 7: Full 3-Auditor Re-Audit on the final rewritten text (with timeout budget guard)
+            // STEP 7: Full 3-Auditor Re-Audit on the BEST tournament winner
             let reauditAuditors: AuditorResult[] = [];
             if (remainingMs() > 8000) {
               emit({
@@ -353,7 +354,7 @@ export async function POST(req: NextRequest) {
                 step: "reaudit",
                 status: "running",
                 message: "Mengaudit ulang versi perbaikan dengan 3 model AI",
-                detail: "Memverifikasi apakah versi perbaikan benar-benar bersih di mata 3 auditor…",
+                detail: `Memverifikasi kandidat terbaik (${best.label}) di mata 3 auditor…`,
                 percent: 84,
               });
 
@@ -421,22 +422,34 @@ export async function POST(req: NextRequest) {
             const remainingCliches = Array.from(
               new Set(draftMetrics.clicheHits.map((c) => c.phrase))
             );
+            const scoreDelta = reauditHybrid.finalAiPercentage - initialHybrid.finalAiPercentage;
+            const isRegression = scoreDelta >= 0 && initialHybrid.finalAiPercentage > 10;
 
-            const cleanVerdict: RewriteVerification["cleanVerdict"] =
-              reauditHybrid.finalAiPercentage < 20 && remainingCliches.length === 0
-                ? "Bersih"
-                : reauditHybrid.finalAiPercentage < 35
-                ? "Hampir Bersih"
-                : "Perlu Poles Manual";
+            const cleanVerdict: RewriteVerification["cleanVerdict"] = isRegression
+              ? "Perlu Poles Manual"
+              : reauditHybrid.finalAiPercentage < 20 && remainingCliches.length === 0
+              ? "Bersih"
+              : reauditHybrid.finalAiPercentage < 35
+              ? "Hampir Bersih"
+              : "Perlu Poles Manual";
+
+            const manualEditTips =
+              cleanVerdict === "Bersih"
+                ? []
+                : buildManualEditTips(draftMetrics, draftFacts, remainingFindings);
 
             rewriteVerification = {
-              method,
+              method: best.source,
               iterationsUsed,
               originalScore: initialHybrid.finalAiPercentage,
               rewriteScore: reauditHybrid.finalAiPercentage,
-              scoreDelta: reauditHybrid.finalAiPercentage - initialHybrid.finalAiPercentage,
+              scoreDelta,
               rewriteClassification: reauditHybrid.classification,
               cleanVerdict,
+              isRegression,
+              candidateCount: ranked.length,
+              selectedCandidateLabel: best.label,
+              manualEditTips,
               beforeMetrics: snapshotMetrics(heuristics),
               afterMetrics: snapshotMetrics(draftMetrics),
               remainingCliches,
@@ -444,14 +457,13 @@ export async function POST(req: NextRequest) {
               factCheck: draftFacts,
               reauditConsensusScore: reauditHybrid.auditorConsensusScore,
               reauditAuditors,
-              reauditNote:
-                cleanVerdict === "Bersih"
-                  ? "Versi perbaikan berhasil lolos uji ulang detektor heuristik & 3 auditor AI di mode " +
-                    sensitivity +
-                    "."
-                  : cleanVerdict === "Hampir Bersih"
-                  ? "Skor sudah turun tajam, tetapi masih ada sedikit sinyal halus. Pertimbangkan memoles kalimat yang disorot secara manual."
-                  : "Detektor mode ketat masih menangkap beberapa pola tersisa. Gunakan daftar sisa temuan di bawah untuk menambahkan sentuhan suara pribadi.",
+              reauditNote: isRegression
+                ? `Peringatan regresi: versi perbaikan otomatis (${best.label}) justru menaikkan/menyamai skor AI (${initialHybrid.finalAiPercentage}% → ${reauditHybrid.finalAiPercentage}%). Ini fenomena umum parafraser LLM ("new fingerprint"). Jangan pakai mentah-mentah — terapkan langkah edit bedah di bawah.`
+                : cleanVerdict === "Bersih"
+                ? `Kandidat terbaik (${best.label} dari ${ranked.length} opsi) berhasil lolos uji ulang detektor heuristik & 3 auditor AI di mode ${sensitivity}.`
+                : cleanVerdict === "Hampir Bersih"
+                ? `Kandidat terbaik (${best.label}) sudah menurunkan skor secara signifikan (${initialHybrid.finalAiPercentage}% → ${reauditHybrid.finalAiPercentage}%), tinggal memoles sedikit sinyal tersisa.`
+                : `Kandidat terbaik (${best.label}) belum sepenuhnya lolos mode ${sensitivity}. Gunakan langkah edit bedah di bawah untuk menambahkan suara penulis asli.`,
             };
           } else {
             emit({

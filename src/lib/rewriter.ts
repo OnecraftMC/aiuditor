@@ -1,3 +1,5 @@
+import { runHeuristics } from "./heuristics";
+import { sanitizeText } from "./text-sanitizer";
 import type {
   AuditFinding,
   FactCheckReport,
@@ -5,6 +7,7 @@ import type {
   LanguageMode,
   RegisterMode,
   RewriteMetricsSnapshot,
+  SensitivityMode,
 } from "./types";
 
 function buildChatCompletionsUrl(baseUrl: string): string {
@@ -33,7 +36,6 @@ export function snapshotMetrics(h: HeuristicMetrics): RewriteMetricsSnapshot {
 export function extractProtectedFacts(text: string): string[] {
   const facts = new Set<string>();
 
-  // Parenthetical citations like (Sandalow et al. 15-30) or (Smith, 2024)
   const citations = text.match(/\([^()]{3,60}\)/g) || [];
   for (const c of citations) {
     if (/\d|et al\.|sec\.|hlm\.|p\./i.test(c)) {
@@ -41,7 +43,6 @@ export function extractProtectedFacts(text: string): string[] {
     }
   }
 
-  // Standalone numbers, decimals, percentages, years (>= 2 digits or with %/x)
   const nums = text.match(/\b\d+(?:[.,]\d+)?%?\b/g) || [];
   for (const n of nums) {
     if (n.length >= 2 || n.includes("%")) {
@@ -78,29 +79,173 @@ export function checkFactPreservation(originalText: string, rewrittenText: strin
   };
 }
 
+/**
+ * Deterministic lightweight cleanup applied before scoring candidates:
+ * - Removes invisible/zero-width/homoglyph artifacts
+ * - Replaces dense em-dash (—/–) usage (>=2) with commas so it doesn't trip rhythm detectors
+ * - Normalizes whitespace without changing wording or facts
+ */
+export function polishRewriteLocally(rawText: string): string {
+  let out = sanitizeText(rawText).cleanText.trim();
+  const emDashCount = (out.match(/[—–]/g) || []).length;
+  if (emDashCount >= 2) {
+    // Convert spaced em-dashes carefully to commas
+    out = out.replace(/\s*[—–]\s*/g, ", ");
+    // Clean accidental double punctuation like ", ." or ",,"
+    out = out.replace(/,\s*,+/g, ",").replace(/,\s*\./g, ".");
+  }
+  out = out.replace(/[ \t]{2,}/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+  return out;
+}
+
+export interface RewriteCandidate {
+  label: string;
+  text: string;
+  source: "synthesizer" | "auditor_fallback";
+}
+
+export interface RankedCandidate {
+  label: string;
+  text: string;
+  source: "synthesizer" | "auditor_fallback";
+  metrics: HeuristicMetrics;
+  factCheck: FactCheckReport;
+  fitnessPenalty: number; // lower is better
+}
+
+/**
+ * Best-of-N candidate tournament combining aggressive heuristic score,
+ * leftover clichés, missing citation/number penalty, burstiness rhythm,
+ * and length-drift protection.
+ */
+export function rankRewriteCandidates(
+  originalText: string,
+  candidates: RewriteCandidate[],
+  sensitivity: SensitivityMode
+): RankedCandidate[] {
+  const origWords = Math.max(1, originalText.trim().split(/\s+/).filter(Boolean).length);
+  const seen = new Set<string>();
+  const ranked: RankedCandidate[] = [];
+
+  for (const cand of candidates) {
+    const cleaned = polishRewriteLocally(cand.text);
+    if (!cleaned || cleaned.length < 20) continue;
+    const dedupKey = cleaned.toLowerCase().replace(/\s+/g, " ");
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+
+    const metrics = runHeuristics(cleaned, sensitivity);
+    const factCheck = checkFactPreservation(originalText, cleaned);
+
+    const ratio = metrics.wordCount / origWords;
+    const lengthDriftPenalty =
+      ratio < 0.55 ? (0.55 - ratio) * 40 : ratio > 1.45 ? (ratio - 1.45) * 35 : 0;
+
+    const rhythmPenalty =
+      metrics.sentenceCount >= 3 && metrics.cvSentenceLength < 0.32
+        ? 14
+        : metrics.sentenceCount >= 3 && metrics.cvSentenceLength < 0.45
+        ? 6
+        : 0;
+
+    const factPenalty = factCheck.missingFacts.length * 14;
+    const clichePenalty = metrics.clicheHits.length * 7;
+
+    const fitnessPenalty =
+      metrics.heuristicScore +
+      clichePenalty +
+      factPenalty +
+      rhythmPenalty +
+      lengthDriftPenalty;
+
+    ranked.push({
+      label: cand.label,
+      text: cleaned,
+      source: cand.source,
+      metrics,
+      factCheck,
+      fitnessPenalty: Number(fitnessPenalty.toFixed(2)),
+    });
+  }
+
+  return ranked.sort((a, b) => a.fitnessPenalty - b.fitnessPenalty);
+}
+
+export function buildManualEditTips(
+  metrics: HeuristicMetrics,
+  factCheck: FactCheckReport,
+  remainingFindings: AuditFinding[]
+): string[] {
+  const tips: string[] = [];
+
+  if (factCheck.missingFacts.length > 0) {
+    tips.push(
+      `Kembalikan fakta/sitasi yang hilang persis seperti teks asli: ${factCheck.missingFacts.join(", ")}.`
+    );
+  }
+  if (metrics.clicheHits.length > 0) {
+    const unique = Array.from(new Set(metrics.clicheHits.map((c) => c.phrase))).slice(0, 6);
+    tips.push(
+      `Hapus atau ganti langsung frasa klise ini (jangan diganti sinonim rumit): "${unique.join('", "')}".`
+    );
+  }
+  if (metrics.sentenceCount >= 3 && metrics.cvSentenceLength < 0.42) {
+    tips.push(
+      `Variasi panjang kalimat masih terlalu rata (CV ${metrics.cvSentenceLength.toFixed(2)}). Sisipkan 1–2 kalimat pendek tegas (3–7 kata) di sebelah kalimat panjang (18–26 kata).`
+    );
+  }
+  if (metrics.peNPrefixCount >= 2) {
+    tips.push(
+      `Ubah ${metrics.peNPrefixCount} kata nominalisasi "peN-...-an" menjadi kata kerja aktif dengan subjek yang jelas.`
+    );
+  }
+  if (metrics.namunPivotCount >= 2 || metrics.causalStackCount >= 2) {
+    tips.push(
+      `Pecah rangkaian transisi "namun" (${metrics.namunPivotCount}x) dan "karena itu/sehingga/akibatnya" (${metrics.causalStackCount}x) menjadi kalimat terpisah tanpa konjungsi pembuka.`
+    );
+  }
+  if (remainingFindings.length > 0 && tips.length < 4) {
+    const top = remainingFindings[0];
+    tips.push(`Audit ulang masih menyorot: "${top.quote}" — ${top.suggestion}`);
+  }
+  if (tips.length === 0) {
+    tips.push(
+      "Tambahkan satu detail spesifik atau sudut pandang pribadi yang hanya diketahui penulis agar ritme dan pilihan kata tidak terbaca generik."
+    );
+  }
+
+  return tips.slice(0, 5);
+}
+
 function buildSynthesizerSystemPrompt(
   register: RegisterMode,
   responseLang: "Bahasa Indonesia" | "English"
 ): string {
-  return `Kamu adalah Editor Akhir Human-Centric (Master Synthesizer) kelas dunia dalam ${responseLang}.
-Tugasmu menulis ulang teks pengguna agar LOLOS detektor AI ketat (mode agresif), tanpa terlihat seperti hasil alat parafraser/humanizer otomatis.
+  return `Kamu adalah Editor Bedah Human-Centric dalam ${responseLang}.
+Tugasmu mengurangi jejak pola LLM dengan EDIT BEDAH minimal — bukan menulis ulang total — karena penulisan ulang menyeluruh (ala DIPPER/parafraser otomatis, arXiv:2610.18151v1) justru menciptakan "sidik jari AI baru".
 
-PRINSIP UTAMA (berbasis riset forensik teks 2025–2026 & arXiv:2610.18151v1):
-1. DILARANG melakukan substitusi sinonim canggung ("disonansi kamus" ala DIPPER/QuillBot). Gunakan kata sederhana yang wajar sesuai register "${register}".
-2. DILARANG merusak register (mis. kalimat akademik tiba-tiba menjadi bahasa gaul) dan DILARANG menyisipkan typo buatan atau karakter aneh.
-3. WAJIB menyalin 100% kutipan langsung, sitasi dalam kurung (contoh: (Sandalow et al. 15-30)), nama tokoh/lembaga, angka, dan tahun PERSIS seperti teks asli.
-4. CIPTAKAN VARIASI RITME ALAMI (Target CV >= 0.45 & Burstiness tinggi):
-   - Padukan kalimat pendek yang tajam (4–9 kata) dengan kalimat analitis yang lebih panjang (16–28 kata).
-   - Jangan buat tiga kalimat berturut-turut dengan panjang atau pola pembuka yang sama.
-   - Pecah kalimat yang berbelit; langsung masuk ke klaim utama tanpa pembuka/penutup seremonial ("Di era digital...", "Dengan demikian...", "Kesimpulannya...", "In conclusion...").
-5. HAPUS JEJAK LLM LINTAS BAHASA:
-   - Pangkas excess vocabulary (ID: krusial, signifikan, menekankan, menyoroti, pentingnya, inovatif, bukti nyata; EN: delve, underscore, crucial, intricate, tapestry, testament, boast, revolutionize, streamline).
-   - Kurangi nominalisasi padat "peN-...-an" dengan mengubahnya menjadi kata kerja aktif yang konkret.
-   - Hapus pengulangan pivot "namun" yang mekanis dan hindari penumpukan konjungsi kausal (karena itu / sehingga / akibatnya / oleh sebab itu).
-   - Kurangi tanda em-dash (—) berlebih; ganti dengan titik atau koma biasa yang lebih natural.
+ATURAN WAJIB (Berdasarkan Riset Forensik 2025–2026):
+1. EDIT BEDAH, BUKAN TULIS ULANG TOTAL:
+   - Kalimat yang sudah terasa langsung, alami, dan spesifik WAJIB DIPERTAHANKAN.
+   - Hanya ubah kalimat yang disorot auditor, berirama monoton, mengandung klise, atau terlalu penuh transisi.
+2. LARANGAN SUBSTITUSI KLISE (ANTI-IRONIC EFFECT):
+   - JANGAN mengganti satu transisi AI dengan transisi AI lain!
+   - Jika menghapus "namun", JANGAN ganti jadi "akan tetapi", "meskipun demikian", "di sisi lain", atau "walaupun demikian". Cukup pisahkan jadi dua kalimat tegas atau langsung mulai dengan fakta kontrasnya.
+   - Jika menghapus "krusial / signifikan / crucial / pivotal", JANGAN ganti jadi "vital / esensial / fundamental / indispensable". Hapus kata sifat itu atau sebut angkanya/dampaknya secara konkret.
+   - JANGAN melakukan spin sinonim canggung ("disonansi kamus"), jangan merusak register "${register}", dan jangan membuat typo buatan.
+3. OPERASI STRUKTUR BAHASA INDONESIA (Hidayat et al., 2026 & BAHTERASIA):
+   - Ubah nominalisasi "peN-...-an" menjadi verba aktif yang jelas subjeknya (contoh: "pelaksanaan pemantauan" → "operator memantau").
+   - Hapus pembuka/penutup seremonial ("Di era digital...", "Penting untuk dicatat...", "Dengan demikian...", "Kesimpulannya...", "In today's...", "In conclusion...").
+   - Pecah tumpukan konjungsi kausal (karena itu / sehingga / akibatnya / oleh sebab itu) menjadi kalimat berdiri sendiri.
+4. RITME MANUSIA (Target CV >= 0.45 & Burstiness mendekati 0):
+   - Sisipkan minimal 1 kalimat pendek tajam (3–7 kata) di dekat kalimat penjelasan panjang (17–28 kata).
+   - Jangan buat dua kalimat berturut-turut diawali kata pertama yang sama.
+   - Hindari tanda em-dash (—) berlebih; pakai titik atau koma biasa.
+5. INTEGRITAS FAKTA 100%:
+   - Salin PERSIS semua sitasi dalam kurung (contoh: (Sandalow et al. 15-30)), nama, tahun, dan angka.
 
 OUTPUT:
-Kembalikan HANYA teks hasil perbaikan final tanpa pengantar, tanpa judul, tanpa tanda kutip pembungkus, dan tanpa penjelasan tambahan.`.trim();
+Kembalikan HANYA teks hasil edit bedah final tanpa pengantar, tanpa judul, dan tanpa tanda kutip pembungkus.`.trim();
 }
 
 export interface SynthesizerInput {
@@ -138,91 +283,86 @@ export async function runSynthesizerRewrite(
   const findingsSummary =
     input.findings.length > 0
       ? input.findings
-          .slice(0, 14)
+          .slice(0, 12)
           .map(
             (f, i) =>
-              `${i + 1}. [${f.category}/${f.severity}] "${f.quote}" — ${f.issue} (Saran: ${f.suggestion})`
+              `${i + 1}. [${f.category}/${f.severity}] "${f.quote}" — ${f.issue}`
           )
           .join("\n")
-      : "- Tidak ada kutipan spesifik; fokuskan pada peningkatan variasi ritme kalimat dan kealamian diksi.";
+      : "- Tidak ada kutipan spesifik; cukup pecah kalimat yang terlalu rata/simetris.";
 
   const clicheList =
     input.metrics.clicheHits.length > 0
       ? Array.from(new Set(input.metrics.clicheHits.map((c) => c.phrase)))
-          .slice(0, 18)
+          .slice(0, 15)
           .join(", ")
       : "tidak ada";
 
   const styleIssues: string[] = [];
-  if (input.metrics.cvSentenceLength < 0.45) {
+  if (input.metrics.sentenceCount >= 3 && input.metrics.cvSentenceLength < 0.45) {
     styleIssues.push(
-      `CV panjang kalimat terlalu rendah (${input.metrics.cvSentenceLength.toFixed(2)} — target >= 0.45). Variasikan kalimat pendek (4–9 kata) dan panjang (16–28 kata).`
-    );
-  }
-  if (input.metrics.burstinessB < -0.5) {
-    styleIssues.push(
-      `Burstiness Goh–Barabási rendah (${input.metrics.burstinessB.toFixed(2)} — target lebih mendekati 0 atau positif).`
+      `CV panjang kalimat terlalu datar (${input.metrics.cvSentenceLength.toFixed(2)} — target >= 0.45). Pecah 1 kalimat panjang jadi 1 kalimat sangat pendek (3–7 kata) + sisanya.`
     );
   }
   if (input.metrics.peNPrefixCount >= 2) {
     styleIssues.push(
-      `Nominalisasi peN-...-an muncul ${input.metrics.peNPrefixCount}x — ubah sebagian jadi verba aktif.`
+      `Kurangi nominalisasi peN-...-an (${input.metrics.peNPrefixCount}x) → ubah ke kata kerja aktif.`
     );
   }
   if (input.metrics.namunPivotCount >= 2) {
     styleIssues.push(
-      `Kata "namun" muncul ${input.metrics.namunPivotCount}x — pangkas atau ganti struktur kalimat langsung.`
+      `Hapus pengulangan "namun" (${input.metrics.namunPivotCount}x) → pisah kalimat tanpa menggantinya dengan "akan tetapi/di sisi lain".`
     );
   }
   if (input.metrics.causalStackCount >= 2) {
     styleIssues.push(
-      `Konjungsi kausal (karena itu/sehingga/akibatnya) menumpuk ${input.metrics.causalStackCount}x — pecah jadi kalimat terpisah.`
+      `Pecah tumpukan kausal karena itu/sehingga/akibatnya (${input.metrics.causalStackCount}x) jadi kalimat langsung terpisah.`
     );
   }
   if (input.metrics.emDashCount >= 2) {
-    styleIssues.push(`Em-dash (—) muncul ${input.metrics.emDashCount}x — ganti dengan koma/titik biasa.`);
+    styleIssues.push(`Ganti tanda em-dash (—) yang berulang (${input.metrics.emDashCount}x) dengan koma/titik.`);
   }
   if (input.missingFacts && input.missingFacts.length > 0) {
     styleIssues.push(
-      `PERINGATAN FAKTA HILANG: pastikan sitasi/angka berikut KEMBALI muncul persis: ${input.missingFacts.join(", ")}`
+      `WAJIB KEMBALIKAN fakta/sitasi yang hilang ini PERSIS: ${input.missingFacts.join(", ")}`
     );
   }
 
   const userPrompt =
     input.iteration === 1
-      ? `Tulis ulang teks asli berikut agar lolos uji detektor AI mode agresif dengan tetap menjaga 100% fakta, angka, dan sitasi.
+      ? `Lakukan EDIT BEDAH (pertahankan kalimat yang sudah alami) pada teks berikut agar skor detektor turun tanpa menciptakan gaya parafraser baru.
 
 TEKS ASLI:
 """
 ${input.originalText}
 """
 
-TEMUAN GABUNGAN 3 AUDITOR:
+BAGIAN YANG PERLU DIBEDAH (dari 3 auditor):
 ${findingsSummary}
 
-HASIL DETEKTOR HEURISTIK (Skor ${input.metrics.heuristicScore}%):
-- Klise/excess vocabulary terdeteksi: ${clicheList}
-${styleIssues.length > 0 ? styleIssues.map((s) => `- ${s}`).join("\n") : "- Ritme dasar sudah cukup baik; poles agar makin terasa ditulis manusia."}
+DIAGNOSTIK HEURISTIK (Skor ${input.metrics.heuristicScore}%):
+- Klise yang wajib dihapus (bukan diganti sinonim klise): ${clicheList}
+${styleIssues.length > 0 ? styleIssues.map((s) => `- ${s}`).join("\n") : "- Jaga suara penulis asli, hanya perkuat variasi panjang kalimat."}
 
-Keluarkan HANYA teks perbaikan final.`
-      : `INI PUTARAN REVISI #2. Draf perbaikan sebelumnya MASIH terdeteksi ${input.metrics.heuristicScore}% oleh detektor mode agresif.
-Lakukan perbaikan terarah agar benar-benar bersih tanpa merusak makna, fakta, atau sitasi dari TEKS ASLI.
+Keluarkan HANYA teks final.`
+      : `PUTARAN EDIT BEDAH #2: Draf sebelumnya masih mencetak skor heuristik ${input.metrics.heuristicScore}% (belum bersih).
+Jangan menulis ulang total. HANYA perbaiki sisa pola di bawah ini dari draf sebelumnya sambil menjaga semua fakta dari TEKS ASLI.
 
 TEKS ASLI (rujukan fakta & sitasi):
 """
 ${input.originalText}
 """
 
-DRAF PERBAIKAN SEBELUMNYA (yang perlu dipoles ulang):
+DRAF SEBELUMNYA:
 """
 ${input.draftToRefine || input.originalText}
 """
 
-SISA MASALAH YANG MASIH TERDETEKSI:
+SISA MASALAH SAJA:
 - Klise tersisa: ${clicheList}
-${styleIssues.length > 0 ? styleIssues.map((s) => `- ${s}`).join("\n") : "- Masih terasa terlalu rapi/simetris. Buat kalimat jauh lebih bervariasi panjangnya dan lebih langsung."}
+${styleIssues.length > 0 ? styleIssues.map((s) => `- ${s}`).join("\n") : "- Tambah kontras panjang kalimat: 1 kalimat 3–6 kata di samping kalimat panjang 18–26 kata."}
 
-Keluarkan HANYA teks perbaikan final.`;
+Keluarkan HANYA teks final.`;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), input.timeoutMs);
@@ -237,7 +377,7 @@ Keluarkan HANYA teks perbaikan final.`;
       signal: controller.signal,
       body: JSON.stringify({
         model: input.modelId,
-        temperature: input.iteration === 1 ? 0.65 : 0.72,
+        temperature: input.iteration === 1 ? 0.5 : 0.62,
         messages: [
           { role: "system", content: buildSynthesizerSystemPrompt(input.register, responseLang) },
           { role: "user", content: userPrompt },
@@ -262,7 +402,7 @@ Keluarkan HANYA teks perbaikan final.`;
       throw new Error("Respons synthesizer terlalu pendek atau kosong.");
     }
 
-    return { text: content, ok: true };
+    return { text: polishRewriteLocally(content), ok: true };
   } catch (err) {
     return {
       text: "",

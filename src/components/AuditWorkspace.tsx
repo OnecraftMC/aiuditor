@@ -270,7 +270,7 @@ export function AuditWorkspace() {
                   Humanizer Audit
                 </h1>
                 <span className="hidden sm:inline-block text-[10px] font-medium px-2 py-0.5 rounded-full bg-emerald-soft text-emerald border border-emerald/20">
-                  v3.0 · Agresif + Re-Audit
+                  v4.0 · Edit Bedah + Best-of-N
                 </span>
               </div>
               <p className="text-[11px] text-muted truncate">app by hapis</p>
@@ -861,7 +861,13 @@ export function AuditWorkspace() {
                                 Uji Ulang: {result.rewriteVerification.cleanVerdict}
                               </span>
                               <span className="text-[11px] text-muted">
-                                {result.rewriteVerification.method === "synthesizer"
+                                {result.rewriteVerification.selectedCandidateLabel
+                                  ? `${result.rewriteVerification.selectedCandidateLabel}${
+                                      result.rewriteVerification.candidateCount
+                                        ? ` (terbaik dari ${result.rewriteVerification.candidateCount} opsi)`
+                                        : ""
+                                    }`
+                                  : result.rewriteVerification.method === "synthesizer"
                                   ? "Synthesizer Human-Centric"
                                   : "Fallback Auditor 3"}{" "}
                                 · {result.rewriteVerification.iterationsUsed} iterasi
@@ -889,9 +895,16 @@ export function AuditWorkspace() {
                             </div>
                           </div>
 
-                          <p className="text-xs text-muted leading-relaxed">
-                            {result.rewriteVerification.reauditNote}
-                          </p>
+                          {result.rewriteVerification.isRegression ? (
+                            <div className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-xs text-rose-800 leading-relaxed flex items-start gap-2">
+                              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
+                              <span>{result.rewriteVerification.reauditNote}</span>
+                            </div>
+                          ) : (
+                            <p className="text-xs text-muted leading-relaxed">
+                              {result.rewriteVerification.reauditNote}
+                            </p>
+                          )}
 
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                             <div className="rounded-lg border border-border/70 bg-surface px-2.5 py-1.5">
@@ -974,6 +987,20 @@ export function AuditWorkspace() {
                               </span>
                             </div>
                           )}
+
+                          {result.rewriteVerification.manualEditTips &&
+                            result.rewriteVerification.manualEditTips.length > 0 && (
+                              <div className="rounded-lg border border-border/80 bg-surface px-3 py-2 text-[11px] text-muted space-y-1">
+                                <div className="font-semibold text-ink">
+                                  Langkah Edit Bedah Disarankan:
+                                </div>
+                                <ul className="list-disc pl-4 space-y-0.5 leading-relaxed">
+                                  {result.rewriteVerification.manualEditTips.map((tip, idx) => (
+                                    <li key={idx}>{tip}</li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
                         </div>
                       )}
 
