@@ -6,6 +6,8 @@ export type RegisterMode = "Akademik" | "Profesional" | "Santai/Blog" | "Bebas";
 
 export type LanguageMode = "auto" | "id" | "en";
 
+export type SensitivityMode = "agresif" | "standar";
+
 export type Classification = "Human" | "Mixed" | "AI";
 
 export type ConfidenceLevel = "Rendah" | "Sedang" | "Tinggi";
@@ -107,10 +109,46 @@ export interface HeuristicMetrics {
   segments: SegmentScore[];
 }
 
+export interface FactCheckReport {
+  totalFacts: number;
+  preservedCount: number;
+  missingFacts: string[];
+}
+
+export interface RewriteMetricsSnapshot {
+  heuristicScore: number;
+  cvSentenceLength: number;
+  burstinessB: number;
+  mtld: number;
+  clicheCount: number;
+  peNPrefixCount: number;
+  namunPivotCount: number;
+  causalStackCount: number;
+}
+
+export interface RewriteVerification {
+  method: "synthesizer" | "auditor_fallback" | "none";
+  iterationsUsed: number;
+  originalScore: number;
+  rewriteScore: number; // calibrated hybrid score using the same sensitivity mode
+  scoreDelta: number; // rewriteScore - originalScore (negative = improved)
+  rewriteClassification: Classification;
+  cleanVerdict: "Bersih" | "Hampir Bersih" | "Perlu Poles Manual";
+  beforeMetrics: RewriteMetricsSnapshot;
+  afterMetrics: RewriteMetricsSnapshot;
+  remainingCliches: string[];
+  remainingFindings: AuditFinding[];
+  factCheck: FactCheckReport;
+  reauditConsensusScore: number | null;
+  reauditAuditors: AuditorResult[];
+  reauditNote: string;
+}
+
 export interface AuditResponse {
   finalAiPercentage: number; // 0-100 calibrated hybrid score
-  displayScore: string; // e.g. "62%" or "*%" when masked (1-19%)
+  displayScore: string; // e.g. "62%" or "*%" when masked (1-19% in standar mode)
   maskedLowScore: boolean;
+  sensitivity: SensitivityMode;
   classification: Classification; // Human / Mixed / AI
   confidenceLevel: ConfidenceLevel;
   riskLevel: "Rendah" | "Sedang" | "Tinggi";
@@ -133,6 +171,7 @@ export interface AuditResponse {
   auditors: AuditorResult[];
   mergedFindings: AuditFinding[];
   combinedRewrite: string;
+  rewriteVerification?: RewriteVerification;
   auditedAt: string;
 }
 
@@ -145,4 +184,24 @@ export interface EnvStatus {
     modelLabel: string;
   }>;
   configuredCount: number;
+}
+
+export type AuditProgressStepId =
+  | "sanitize"
+  | "heuristics"
+  | "auditors"
+  | "scoring"
+  | "rewrite"
+  | "rewrite_check"
+  | "reaudit";
+
+export interface AuditProgressEvent {
+  type: "progress" | "result" | "error";
+  step?: AuditProgressStepId;
+  status?: "running" | "done" | "skipped";
+  message?: string;
+  detail?: string;
+  percent?: number;
+  payload?: AuditResponse;
+  error?: string;
 }

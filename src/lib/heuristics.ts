@@ -4,6 +4,7 @@ import type {
   CategoryScore,
   HeuristicMetrics,
   SegmentScore,
+  SensitivityMode,
 } from "./types";
 
 interface PhraseRule {
@@ -200,7 +201,7 @@ function scoreTextChunk(chunkText: string): {
   return { score, cv: stats.cv, ttr: stats.ttr, hitCount: hits };
 }
 
-function computeSegmentScores(rawWords: string[]): SegmentScore[] {
+function computeSegmentScores(rawWords: string[], sensitivity: SensitivityMode): SegmentScore[] {
   const totalWords = rawWords.length;
   const WINDOW = 200;
   const STRIDE = 100;
@@ -208,15 +209,18 @@ function computeSegmentScores(rawWords: string[]): SegmentScore[] {
   if (totalWords <= 240) {
     const chunk = rawWords.join(" ");
     const res = scoreTextChunk(chunk);
+    const segScore = sensitivity === "agresif" ? Math.round(clamp(res.score * 1.28 + (res.hitCount > 0 ? 8 : 0))) : res.score;
+    const aiCut = sensitivity === "agresif" ? 45 : 60;
+    const mixCut = sensitivity === "agresif" ? 18 : 30;
     const label: SegmentScore["label"] =
-      res.score >= 60 ? "Pola AI" : res.score >= 30 ? "Campuran" : "Alami";
+      segScore >= aiCut ? "Pola AI" : segScore >= mixCut ? "Campuran" : "Alami";
     return [
       {
         index: 1,
         startWord: 1,
         endWord: totalWords,
         wordCount: totalWords,
-        score: res.score,
+        score: segScore,
         cv: res.cv,
         ttr: res.ttr,
         hitCount: res.hitCount,
@@ -236,15 +240,18 @@ function computeSegmentScores(rawWords: string[]): SegmentScore[] {
 
     const chunk = slice.join(" ");
     const res = scoreTextChunk(chunk);
+    const segScore = sensitivity === "agresif" ? Math.round(clamp(res.score * 1.28 + (res.hitCount > 0 ? 8 : 0))) : res.score;
+    const aiCut = sensitivity === "agresif" ? 45 : 60;
+    const mixCut = sensitivity === "agresif" ? 18 : 30;
     const label: SegmentScore["label"] =
-      res.score >= 60 ? "Pola AI" : res.score >= 30 ? "Campuran" : "Alami";
+      segScore >= aiCut ? "Pola AI" : segScore >= mixCut ? "Campuran" : "Alami";
 
     segments.push({
       index: idx++,
       startWord: start + 1,
       endWord: end,
       wordCount: slice.length,
-      score: res.score,
+      score: segScore,
       cv: res.cv,
       ttr: res.ttr,
       hitCount: res.hitCount,
@@ -259,7 +266,7 @@ function computeSegmentScores(rawWords: string[]): SegmentScore[] {
   return segments;
 }
 
-export function runHeuristics(cleanText: string): HeuristicMetrics {
+export function runHeuristics(cleanText: string, sensitivity: SensitivityMode = "agresif"): HeuristicMetrics {
   const trimmed = cleanText.trim();
   const rawWords = trimmed.split(/\s+/).filter(Boolean);
   const {
@@ -333,73 +340,115 @@ export function runHeuristics(cleanText: string): HeuristicMetrics {
     }
   }
 
+  const isAggressive = sensitivity === "agresif";
+
   // Add structural rhythm & Indonesian corpus signals to Category B
   if (sentenceCount >= 3 && cvSentenceLength < 0.22) {
-    categoryBuckets.B.weight += 14;
+    categoryBuckets.B.weight += isAggressive ? 18 : 14;
     categoryBuckets.B.hits += 1;
-  } else if (sentenceCount >= 3 && cvSentenceLength < 0.35) {
-    categoryBuckets.B.weight += 7;
+  } else if (sentenceCount >= 3 && cvSentenceLength < 0.32) {
+    categoryBuckets.B.weight += isAggressive ? 12 : 7;
+    categoryBuckets.B.hits += 1;
+  } else if (isAggressive && sentenceCount >= 3 && cvSentenceLength < 0.45) {
+    categoryBuckets.B.weight += 6;
     categoryBuckets.B.hits += 1;
   }
-  if (sentenceCount >= 3 && burstinessB < -0.65) {
-    categoryBuckets.B.weight += 8;
+
+  if (sentenceCount >= 3 && burstinessB < (isAggressive ? -0.5 : -0.65)) {
+    categoryBuckets.B.weight += isAggressive ? 11 : 8;
     categoryBuckets.B.hits += 1;
   }
   if (repeatedOpeners > 0) {
-    categoryBuckets.B.weight += repeatedOpeners * 5;
+    categoryBuckets.B.weight += repeatedOpeners * (isAggressive ? 7 : 5);
     categoryBuckets.B.hits += repeatedOpeners;
   }
-  // Only penalize dense em-dash repetition (not 1-2 natural uses)
-  if (emDashCount >= 3) {
-    categoryBuckets.B.weight += emDashCount * 2.5;
+  // Em-dash sensitivity: aggressive mode flags >=2 occurrences
+  if (emDashCount >= (isAggressive ? 2 : 3)) {
+    categoryBuckets.B.weight += emDashCount * (isAggressive ? 3.5 : 2.5);
     categoryBuckets.B.hits += 1;
   }
-  if (passiveRatio > 0.09) {
-    categoryBuckets.B.weight += 5;
+  if (passiveRatio > (isAggressive ? 0.065 : 0.09)) {
+    categoryBuckets.B.weight += isAggressive ? 7.5 : 5;
     categoryBuckets.B.hits += 1;
   }
   // Indonesian nominalization / pivot clustering (scaled by text length)
-  if (wordCount >= 80 && peNPrefixCount / wordCount > 0.035) {
-    categoryBuckets.C.weight += 5;
+  if (wordCount >= (isAggressive ? 45 : 80) && peNPrefixCount / wordCount > (isAggressive ? 0.025 : 0.035)) {
+    categoryBuckets.C.weight += isAggressive ? 8 : 5;
     categoryBuckets.C.hits += 1;
   }
-  if (wordCount >= 80 && namunPivotCount >= 3) {
-    categoryBuckets.B.weight += 5;
+  if (wordCount >= (isAggressive ? 45 : 80) && namunPivotCount >= (isAggressive ? 2 : 3)) {
+    categoryBuckets.B.weight += isAggressive ? 8 : 5;
     categoryBuckets.B.hits += 1;
   }
-  if (wordCount >= 80 && causalStackCount >= 3) {
-    categoryBuckets.B.weight += 5;
+  if (wordCount >= (isAggressive ? 45 : 80) && causalStackCount >= (isAggressive ? 2 : 3)) {
+    categoryBuckets.B.weight += isAggressive ? 8 : 5;
+    categoryBuckets.B.hits += 1;
+  }
+  // Extra aggressive signal: long uniform average sentence length typical of LLM prose
+  if (isAggressive && sentenceCount >= 3 && avgSentenceLength >= 22 && avgSentenceLength <= 29 && cvSentenceLength < 0.42) {
+    categoryBuckets.B.weight += 6;
     categoryBuckets.B.hits += 1;
   }
 
-  const cooccurrenceCategories = (Object.values(categoryBuckets).filter((b) => b.hits > 0)).length;
-  const cooccurrenceBonus = cooccurrenceCategories >= 3 ? (cooccurrenceCategories - 2) * 5.5 : 0;
+  const cooccurrenceCategories = Object.values(categoryBuckets).filter((b) => b.hits > 0).length;
+  const cooccurrenceBonus = isAggressive
+    ? cooccurrenceCategories >= 2
+      ? (cooccurrenceCategories - 1) * 7.5
+      : 0
+    : cooccurrenceCategories >= 3
+    ? (cooccurrenceCategories - 2) * 5.5
+    : 0;
 
-  const lengthScale = Math.max(0.65, Math.min(1.45, 130 / Math.max(45, wordCount)));
+  const lengthScale = isAggressive
+    ? Math.max(0.75, Math.min(1.6, 145 / Math.max(40, wordCount)))
+    : Math.max(0.65, Math.min(1.45, 130 / Math.max(45, wordCount)));
 
+  const catMultiplier = isAggressive ? 3.5 : 2.9;
   const categoryScores: CategoryScore[] = (["A", "B", "C", "D", "E", "F"] as CategoryId[]).map(
     (cat) => ({
       category: cat,
       label: CATEGORY_LABELS[cat],
-      score: Math.round(clamp(categoryBuckets[cat].weight * 2.9 * lengthScale)),
+      score: Math.round(clamp(categoryBuckets[cat].weight * catMultiplier * lengthScale)),
       hitCount: categoryBuckets[cat].hits,
     })
   );
 
   const totalRawWeight = Object.values(categoryBuckets).reduce((acc, b) => acc + b.weight, 0);
-  const uniformityPenalty =
-    sentenceCount >= 3 && cvSentenceLength < 0.22
-      ? 14
-      : sentenceCount >= 3 && cvSentenceLength < 0.35
+  const uniformityPenalty = isAggressive
+    ? sentenceCount >= 3 && cvSentenceLength < 0.22
+      ? 18
+      : sentenceCount >= 3 && cvSentenceLength < 0.34
+      ? 12
+      : sentenceCount >= 3 && cvSentenceLength < 0.45
       ? 6
-      : 0;
-  // Slightly damp low-diversity penalty if text is very long (TTR naturally drops with length)
-  const mtldPenalty = wordCount >= 100 && mtld > 0 && mtld < 42 ? 7 : 0;
+      : 0
+    : sentenceCount >= 3 && cvSentenceLength < 0.22
+    ? 14
+    : sentenceCount >= 3 && cvSentenceLength < 0.35
+    ? 6
+    : 0;
 
+  // Aggressive mode also flags moderately low lexical diversity
+  const mtldPenalty = isAggressive
+    ? wordCount >= 60 && mtld > 0 && mtld < 52
+      ? 10
+      : 0
+    : wordCount >= 100 && mtld > 0 && mtld < 42
+    ? 7
+    : 0;
+
+  // Single-hit boost in aggressive mode so subtle AI clichés aren't zeroed out
+  const singleHitFloor = isAggressive && clicheHits.length > 0 ? Math.min(12, clicheHits.length * 4) : 0;
+
+  const rawMultiplier = isAggressive ? 2.15 : 1.75;
   const rawScore =
-    totalRawWeight * 1.75 * lengthScale + uniformityPenalty + cooccurrenceBonus + mtldPenalty;
+    totalRawWeight * rawMultiplier * lengthScale +
+    uniformityPenalty +
+    cooccurrenceBonus +
+    mtldPenalty +
+    singleHitFloor;
 
-  const segments = computeSegmentScores(rawWords);
+  const segments = computeSegmentScores(rawWords, sensitivity);
 
   return {
     heuristicScore: Math.round(clamp(rawScore)),

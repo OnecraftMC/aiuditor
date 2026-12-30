@@ -10,6 +10,8 @@ import type {
   HeuristicMetrics,
   ObfuscationReport,
   RegisterMode,
+  RewriteVerification,
+  SensitivityMode,
 } from "./types";
 
 function clamp(v: number, min = 0, max = 100): number {
@@ -22,47 +24,24 @@ function severityPoints(sev: AuditFinding["severity"]): number {
   return 9;
 }
 
-export function buildAuditResponse(
-  detectedLanguage: "id" | "en",
-  registerUsed: RegisterMode,
-  obfuscation: ObfuscationReport,
+export function computeHybridScore(
   heuristics: HeuristicMetrics,
-  auditors: AuditorResult[]
-): AuditResponse {
+  auditors: AuditorResult[],
+  registerUsed: RegisterMode,
+  sensitivity: SensitivityMode
+): {
+  finalAiPercentage: number;
+  auditorConsensusScore: number | null;
+  heuristicWeight: number;
+  auditorWeight: number;
+  registerAdjustment: number;
+  activeAuditorCount: number;
+  classification: Classification;
+  segSpread: number;
+} {
+  const isAggressive = sensitivity === "agresif";
   const activeAuditors = auditors.filter(
     (a) => a.status === "ok" && typeof a.aiScoreEstimate === "number"
-  );
-
-  // Merge & deduplicate findings by normalized quote
-  const seenQuotes = new Set<string>();
-  const mergedFindings: AuditFinding[] = [];
-  for (const auditor of auditors) {
-    for (const f of auditor.findings) {
-      const key = f.quote.toLowerCase().replace(/\s+/g, " ").trim();
-      if (key && !seenQuotes.has(key)) {
-        seenQuotes.add(key);
-        mergedFindings.push(f);
-      }
-    }
-  }
-
-  // Hybrid category scores combining heuristic baseline + auditor findings
-  const categoryScores: CategoryScore[] = (["A", "B", "C", "D", "E", "F"] as CategoryId[]).map(
-    (cat) => {
-      const hCat = heuristics.categoryScores.find((c) => c.category === cat);
-      const aFindings = mergedFindings.filter((f) => f.category === cat);
-      const aScore = aFindings.reduce((sum, f) => sum + severityPoints(f.severity), 0);
-      const blended =
-        activeAuditors.length > 0
-          ? clamp(Math.round((hCat?.score ?? 0) * 0.35 + Math.min(100, aScore) * 0.65))
-          : Math.round(hCat?.score ?? 0);
-      return {
-        category: cat,
-        label: CATEGORY_LABELS[cat],
-        score: blended,
-        hitCount: (hCat?.hitCount ?? 0) + aFindings.length,
-      };
-    }
   );
 
   const auditorConsensusScore =
@@ -73,27 +52,39 @@ export function buildAuditResponse(
         )
       : null;
 
-  // Adaptive weights: when auditors are active, shift weight based on text length
-  // (short texts rely slightly more on contextual LLM auditors than surface metrics)
   let heuristicWeight = 1;
   let auditorWeight = 0;
   if (activeAuditors.length > 0) {
-    if (heuristics.wordCount < 100) {
-      heuristicWeight = 0.25;
-      auditorWeight = 0.75;
-    } else if (heuristics.wordCount < 300) {
-      heuristicWeight = 0.3;
-      auditorWeight = 0.7;
+    if (isAggressive) {
+      if (heuristics.wordCount < 150) {
+        heuristicWeight = 0.35;
+        auditorWeight = 0.65;
+      } else if (heuristics.wordCount < 300) {
+        heuristicWeight = 0.4;
+        auditorWeight = 0.6;
+      } else {
+        heuristicWeight = 0.45;
+        auditorWeight = 0.55;
+      }
     } else {
-      heuristicWeight = 0.35;
-      auditorWeight = 0.65;
+      if (heuristics.wordCount < 100) {
+        heuristicWeight = 0.25;
+        auditorWeight = 0.75;
+      } else if (heuristics.wordCount < 300) {
+        heuristicWeight = 0.3;
+        auditorWeight = 0.7;
+      } else {
+        heuristicWeight = 0.35;
+        auditorWeight = 0.65;
+      }
     }
   }
 
-  // Register-aware false-positive calibration (grounded in RAID Table 8)
   let registerAdjustment = 0;
-  if (registerUsed === "Akademik") registerAdjustment = -4;
-  else if (registerUsed === "Profesional") registerAdjustment = -2;
+  if (!isAggressive) {
+    if (registerUsed === "Akademik") registerAdjustment = -4;
+    else if (registerUsed === "Profesional") registerAdjustment = -2;
+  }
 
   const baseScore =
     heuristics.heuristicScore * heuristicWeight +
@@ -101,24 +92,108 @@ export function buildAuditResponse(
 
   const finalAiPercentage = Math.round(clamp(baseScore + registerAdjustment));
 
-  // Turnitin-style low-confidence masking for 1-19%
-  const maskedLowScore = finalAiPercentage >= 1 && finalAiPercentage <= 19;
-  const displayScore = maskedLowScore ? "*%" : `${finalAiPercentage}%`;
-
-  // 3-class classification (Human / Mixed / AI), aware of sliding-window variance
-  const segments = heuristics.segments;
-  const segScores = segments.map((s) => s.score);
+  const segScores = heuristics.segments.map((s) => s.score);
   const segSpread =
     segScores.length >= 2 ? Math.max(...segScores) - Math.min(...segScores) : 0;
+  const maxSeg = segScores.length > 0 ? Math.max(...segScores) : 0;
 
   let classification: Classification = "Human";
-  if (finalAiPercentage >= 65) {
-    classification = "AI";
-  } else if (finalAiPercentage >= 32 || (segSpread >= 35 && Math.max(...segScores) >= 55)) {
-    classification = "Mixed";
+  if (isAggressive) {
+    if (finalAiPercentage >= 50) {
+      classification = "AI";
+    } else if (finalAiPercentage >= 18 || (segSpread >= 25 && maxSeg >= 40)) {
+      classification = "Mixed";
+    }
+  } else {
+    if (finalAiPercentage >= 65) {
+      classification = "AI";
+    } else if (finalAiPercentage >= 32 || (segSpread >= 35 && maxSeg >= 55)) {
+      classification = "Mixed";
+    }
   }
 
-  // Confidence level based on sample length & active auditor count
+  return {
+    finalAiPercentage,
+    auditorConsensusScore,
+    heuristicWeight,
+    auditorWeight,
+    registerAdjustment,
+    activeAuditorCount: activeAuditors.length,
+    classification,
+    segSpread,
+  };
+}
+
+export function mergeFindings(auditors: AuditorResult[]): AuditFinding[] {
+  const seenQuotes = new Set<string>();
+  const merged: AuditFinding[] = [];
+  for (const auditor of auditors) {
+    for (const f of auditor.findings) {
+      const key = f.quote.toLowerCase().replace(/\s+/g, " ").trim();
+      if (key && !seenQuotes.has(key)) {
+        seenQuotes.add(key);
+        merged.push(f);
+      }
+    }
+  }
+  return merged;
+}
+
+export function buildAuditResponse(
+  detectedLanguage: "id" | "en",
+  registerUsed: RegisterMode,
+  sensitivity: SensitivityMode,
+  obfuscation: ObfuscationReport,
+  heuristics: HeuristicMetrics,
+  auditors: AuditorResult[],
+  rewriteVerification?: RewriteVerification,
+  overrideRewrite?: string
+): AuditResponse {
+  const isAggressive = sensitivity === "agresif";
+  const activeAuditors = auditors.filter(
+    (a) => a.status === "ok" && typeof a.aiScoreEstimate === "number"
+  );
+
+  const mergedFindings = mergeFindings(auditors);
+
+  const categoryScores: CategoryScore[] = (["A", "B", "C", "D", "E", "F"] as CategoryId[]).map(
+    (cat) => {
+      const hCat = heuristics.categoryScores.find((c) => c.category === cat);
+      const aFindings = mergedFindings.filter((f) => f.category === cat);
+      const aScore = aFindings.reduce((sum, f) => sum + severityPoints(f.severity), 0);
+      const blended =
+        activeAuditors.length > 0
+          ? clamp(
+              Math.round(
+                (hCat?.score ?? 0) * (isAggressive ? 0.45 : 0.35) +
+                  Math.min(100, aScore) * (isAggressive ? 0.55 : 0.65)
+              )
+            )
+          : Math.round(hCat?.score ?? 0);
+      return {
+        category: cat,
+        label: CATEGORY_LABELS[cat],
+        score: blended,
+        hitCount: (hCat?.hitCount ?? 0) + aFindings.length,
+      };
+    }
+  );
+
+  const {
+    finalAiPercentage,
+    auditorConsensusScore,
+    heuristicWeight,
+    auditorWeight,
+    registerAdjustment,
+    activeAuditorCount,
+    classification,
+    segSpread,
+  } = computeHybridScore(heuristics, auditors, registerUsed, sensitivity);
+
+  // Turnitin-style low-confidence masking applies ONLY in Standar mode
+  const maskedLowScore = !isAggressive && finalAiPercentage >= 1 && finalAiPercentage <= 19;
+  const displayScore = maskedLowScore ? "*%" : `${finalAiPercentage}%`;
+
   let confidenceLevel: ConfidenceLevel = "Sedang";
   if (heuristics.wordCount < 50 || (heuristics.wordCount < 120 && activeAuditors.length === 0)) {
     confidenceLevel = "Rendah";
@@ -134,21 +209,26 @@ export function buildAuditResponse(
   let riskSummary = "Gaya tulisan cenderung alami dengan sangat sedikit pola mekanis AI.";
   if (classification === "AI") {
     riskLevel = "Tinggi";
-    riskSummary =
-      "Banyak pola struktural, diksi berprobabilitas tinggi, atau transisi khas AI terdeteksi. Disarankan revisi menyeluruh dan verifikasi fakta.";
+    riskSummary = isAggressive
+      ? "Mode Agresif menandai kepadatan pola AI, keseragaman ritme, atau diksi berprobabilitas tinggi. Disarankan revisi menyeluruh."
+      : "Banyak pola struktural, diksi berprobabilitas tinggi, atau transisi khas AI terdeteksi. Disarankan revisi menyeluruh dan verifikasi fakta.";
   } else if (classification === "Mixed") {
     riskLevel = "Sedang";
     riskSummary =
-      segSpread >= 35
+      segSpread >= (isAggressive ? 25 : 35)
         ? "Terdeteksi perbedaan pola yang tajam antar segmen — indikasi tulisan campuran manusia dan bantuan AI."
-        : "Terdapat campuran kalimat alami dan beberapa pola klise/seragam yang patut dirapikan.";
+        : "Terdapat sinyal pola klise/seragam tipis hingga sedang yang patut dirapikan agar lolos detektor ketat.";
   } else if (maskedLowScore) {
     riskSummary =
       "Indikasi berada di rentang rendah (1–19%, disamarkan sebagai *%). Seperti kalibrasi Turnitin, skor serendah ini rawan false positive sehingga tidak disarankan dijadikan dasar kesimpulan.";
   }
 
-  // Structured warnings for transparency & false-positive protection
   const warnings: string[] = [];
+  if (isAggressive) {
+    warnings.push(
+      "Mode Agresif aktif: penyesuaian register (Akademik/Profesional) dan penyamaran *% dimatikan, dengan ambang Mixed >= 18% & AI >= 50%. Meniru detektor ketat, sehingga risiko false positive pada tulisan formal/non-native lebih tinggi (Liang et al., 2023)."
+    );
+  }
   if (heuristics.wordCount < 50) {
     warnings.push(
       `Teks sangat pendek (${heuristics.wordCount} kata). Riset menunjukkan akurasi detektor maupun watermark merosot tajam di bawah 50 kata.`
@@ -158,7 +238,7 @@ export function buildAuditResponse(
       `Panjang teks di bawah ambang ideal 300 kata (${heuristics.wordCount} kata). Perlakukan hasil sebagai indikasi awal.`
     );
   }
-  if (registerUsed === "Akademik" || registerUsed === "Profesional") {
+  if (!isAggressive && (registerUsed === "Akademik" || registerUsed === "Profesional")) {
     warnings.push(
       `Mode register ${registerUsed} menerapkan koreksi konservatif (${registerAdjustment} poin) karena gaya formal/teknis baku dan penulis non-native (ESL) rentan memicu false positive.`
     );
@@ -178,14 +258,15 @@ export function buildAuditResponse(
     );
   }
 
-  // Prefer Voice Coach (Auditor 3) rewrite, fallback to first available non-empty rewrite
   const voiceRewrite = auditors.find((a) => a.auditorId === 3 && a.rewrite)?.rewrite;
   const fallbackRewrite = auditors.find((a) => a.rewrite)?.rewrite ?? "";
+  const combinedRewrite = (overrideRewrite ?? voiceRewrite ?? fallbackRewrite).trim();
 
   return {
     finalAiPercentage,
     displayScore,
     maskedLowScore,
+    sensitivity,
     classification,
     confidenceLevel,
     riskLevel,
@@ -193,21 +274,22 @@ export function buildAuditResponse(
     registerUsed,
     warnings,
     obfuscation,
-    segments,
+    segments: heuristics.segments,
     scoringBreakdown: {
       heuristicScore: heuristics.heuristicScore,
       auditorConsensusScore,
       heuristicWeight,
       auditorWeight,
       registerAdjustment,
-      activeAuditorCount: activeAuditors.length,
+      activeAuditorCount,
     },
     detectedLanguage,
     heuristics,
     categoryScores,
     auditors,
     mergedFindings,
-    combinedRewrite: voiceRewrite || fallbackRewrite,
+    combinedRewrite,
+    rewriteVerification,
     auditedAt: new Date().toISOString(),
   };
 }

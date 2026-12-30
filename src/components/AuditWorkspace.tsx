@@ -18,12 +18,19 @@ import {
 import { AboutModal } from "./AboutModal";
 import { AnnotatedText } from "./AnnotatedText";
 import { AuditorCards } from "./AuditorCards";
+import {
+  INITIAL_PROGRESS_STEPS,
+  ProgressTracker,
+  type ProgressStepState,
+} from "./ProgressTracker";
 import { ScoreGauge } from "./ScoreGauge";
 import type {
+  AuditProgressEvent,
   AuditResponse,
   EnvStatus,
   LanguageMode,
   RegisterMode,
+  SensitivityMode,
 } from "@/lib/types";
 
 const SAMPLE_TEXT = `Mengetik di papan ketik sangatlah mudah, mencari tahu suatu hal di AI memang mempermudah. Hanya hitungan beberapa detik, jawaban telah didapat. Namun, di balik semua itu ada banyak komputer besar bekerja keras yang membutuhkan energi dan air terus menerus. Terdengar mustahil karena komputer membutuhkan air, namun semua itu nyata. Air dibutuhkan untuk mendinginkan mesin komputer yang menghasilkan panas (Sandalow et al. 15-30), sedangkan energi digunakan untuk mengoperasikan perangkat TI di pusat data yang nanti menghasilkan panas. Karena itu, air dan energi harus saling mengimbangi agar suhu tetap stabil (Gröger et al. sec. 2.2.1). Dengan demikian, walau AI memberi kemudahan dan efisiensi yang hebat, pengguna harus bijak dalam menggunakannya agar seimbang dengan teknologi yang ramah lingkungan.`;
@@ -33,11 +40,15 @@ export function AuditWorkspace() {
   const [text, setText] = useState(SAMPLE_TEXT);
   const [register, setRegister] = useState<RegisterMode>("Akademik");
   const [language, setLanguage] = useState<LanguageMode>("auto");
+  const [sensitivity, setSensitivity] = useState<SensitivityMode>("agresif");
   const [fileName, setFileName] = useState<string | null>(null);
   const [isParsingFile, setIsParsingFile] = useState(false);
 
   const [envStatus, setEnvStatus] = useState<EnvStatus | null>(null);
   const [isAuditing, setIsAuditing] = useState(false);
+  const [progressSteps, setProgressSteps] = useState<ProgressStepState[]>(INITIAL_PROGRESS_STEPS);
+  const [progressPercent, setProgressPercent] = useState(0);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AuditResponse | null>(null);
 
@@ -53,6 +64,15 @@ export function AuditWorkspace() {
       })
       .catch(() => null);
   }, []);
+
+  useEffect(() => {
+    if (!isAuditing) return;
+    setElapsedSec(0);
+    const id = setInterval(() => {
+      setElapsedSec((prev) => prev + 1);
+    }, 1000);
+    return () => clearInterval(id);
+  }, [isAuditing]);
 
   const wordCount = text.trim() ? text.trim().split(/\s+/).filter(Boolean).length : 0;
   const charCount = text.length;
@@ -85,16 +105,80 @@ export function AuditWorkspace() {
       setError("Masukkan minimal 20 karakter teks sebelum menjalankan audit.");
       return;
     }
+
+    setProgressSteps(INITIAL_PROGRESS_STEPS.map((s) => ({ ...s })));
+    setProgressPercent(2);
     setIsAuditing(true);
+
     try {
       const res = await fetch("/api/audit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, register, language }),
+        body: JSON.stringify({ text, register, language, sensitivity }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Audit gagal diproses.");
-      setResult(data as AuditResponse);
+
+      const contentType = res.headers.get("content-type") || "";
+      if (!res.ok || contentType.includes("application/json")) {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "Audit gagal diproses.");
+        setResult(data as AuditResponse);
+        return;
+      }
+
+      if (!res.body) {
+        throw new Error("Browser tidak mendukung streaming respons.");
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let gotResult = false;
+
+      const processEvent = (ev: AuditProgressEvent) => {
+        if (ev.type === "progress" && ev.step) {
+          if (typeof ev.percent === "number") setProgressPercent(ev.percent);
+          setProgressSteps((prev) =>
+            prev.map((step) =>
+              step.id === ev.step
+                ? {
+                    ...step,
+                    status: ev.status || step.status,
+                    detail: ev.detail || step.detail,
+                  }
+                : step
+            )
+          );
+        } else if (ev.type === "result" && ev.payload) {
+          setProgressPercent(100);
+          setResult(ev.payload);
+          gotResult = true;
+        } else if (ev.type === "error") {
+          throw new Error(ev.error || "Terjadi kesalahan saat memproses audit.");
+        }
+      };
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+        for (const line of lines) {
+          const trimmedLine = line.trim();
+          if (!trimmedLine) continue;
+          const ev = JSON.parse(trimmedLine) as AuditProgressEvent;
+          processEvent(ev);
+        }
+      }
+
+      if (buffer.trim()) {
+        const ev = JSON.parse(buffer.trim()) as AuditProgressEvent;
+        processEvent(ev);
+      }
+
+      if (!gotResult) {
+        throw new Error("Stream selesai tanpa hasil audit lengkap.");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Terjadi kesalahan koneksi.");
     } finally {
@@ -131,7 +215,11 @@ export function AuditWorkspace() {
         .join("\n");
       const warningsMd = result.warnings.map((w) => `- ${w}`).join("\n");
 
-      content = `# Laporan Humanizer Audit v2\n> app by hapis · https://github.com/OnecraftMC · blader/humanizer v5.0.2 + Riset Forensik 2026\n\n- **Klasifikasi:** ${result.classification} (${result.displayScore} · risiko ${result.riskLevel})\n- **Keyakinan:** ${result.confidenceLevel}\n- **Register:** ${result.registerUsed} (koreksi ${result.scoringBreakdown.registerAdjustment})\n- **Stilometri & Heuristik:** ${result.scoringBreakdown.heuristicScore}% (bobot ${Math.round(result.scoringBreakdown.heuristicWeight * 100)}%)\n- **Konsensus Auditor:** ${result.scoringBreakdown.auditorConsensusScore ?? "N/A"}% (bobot ${Math.round(result.scoringBreakdown.auditorWeight * 100)}%)\n- **Sanitasi / Anti-Bypasser:** ${result.obfuscation.summary}\n\n## Metrik Stilometri\n- CV panjang kalimat: ${result.heuristics.cvSentenceLength.toFixed(3)}\n- Goh–Barabási (B): ${result.heuristics.burstinessB.toFixed(3)}\n- TTR: ${result.heuristics.ttr.toFixed(3)}\n- MTLD: ${result.heuristics.mtld.toFixed(1)}\n- Shannon Word Entropy: ${result.heuristics.wordEntropyBits.toFixed(3)} bits\n- Rasio Content/Function: ${result.heuristics.contentFunctionRatio.toFixed(2)}\n- Sinyal ID (peN-...-an / namun / kausal): ${result.heuristics.peNPrefixCount} / ${result.heuristics.namunPivotCount} / ${result.heuristics.causalStackCount}\n\n## Peta Segmen\n${segmentsMd}\n\n## Peringatan Kalibrasi\n${warningsMd || "- Tidak ada peringatan."}\n\n## Temuan\n${findingsMd || "Tidak ada temuan signifikan."}\n\n## Versi Perbaikan\n${result.combinedRewrite || "(Belum tersedia — pastikan 3 env model sudah diatur di Vercel)"}\n`;
+      const rv = result.rewriteVerification;
+      const rvMd = rv
+        ? `\n## Uji Verifikasi Versi Perbaikan\n- **Status Kebersihan:** ${rv.cleanVerdict} (${rv.method}, ${rv.iterationsUsed} iterasi)\n- **Skor Sebelum → Sesudah:** ${rv.originalScore}% → ${rv.rewriteScore}% (${rv.scoreDelta > 0 ? "+" : ""}${rv.scoreDelta} poin, kelas: ${rv.rewriteClassification})\n- **CV Panjang Kalimat:** ${rv.beforeMetrics.cvSentenceLength.toFixed(2)} → ${rv.afterMetrics.cvSentenceLength.toFixed(2)}\n- **Goh–Barabási (B):** ${rv.beforeMetrics.burstinessB.toFixed(2)} → ${rv.afterMetrics.burstinessB.toFixed(2)}\n- **Klise Tersisa:** ${rv.remainingCliches.length > 0 ? rv.remainingCliches.join(", ") : "Tidak ada"}\n- **Keutuhan Sitasi & Angka:** ${rv.factCheck.preservedCount}/${rv.factCheck.totalFacts} utuh${rv.factCheck.missingFacts.length > 0 ? ` (hilang: ${rv.factCheck.missingFacts.join(", ")})` : ""}\n- **Konsensus Re-Audit 3 LLM:** ${rv.reauditConsensusScore ?? "N/A"}%\n`
+        : "";
+      content = `# Laporan Humanizer Audit v2\n> app by hapis · https://github.com/OnecraftMC · blader/humanizer v5.0.2 + Riset Forensik 2026\n\n- **Mode Sensitivitas:** ${result.sensitivity}\n- **Klasifikasi:** ${result.classification} (${result.displayScore} · risiko ${result.riskLevel})\n- **Keyakinan:** ${result.confidenceLevel}\n- **Register:** ${result.registerUsed} (koreksi ${result.scoringBreakdown.registerAdjustment})\n- **Stilometri & Heuristik:** ${result.scoringBreakdown.heuristicScore}% (bobot ${Math.round(result.scoringBreakdown.heuristicWeight * 100)}%)\n- **Konsensus Auditor:** ${result.scoringBreakdown.auditorConsensusScore ?? "N/A"}% (bobot ${Math.round(result.scoringBreakdown.auditorWeight * 100)}%)\n- **Sanitasi / Anti-Bypasser:** ${result.obfuscation.summary}\n\n## Metrik Stilometri\n- CV panjang kalimat: ${result.heuristics.cvSentenceLength.toFixed(3)}\n- Goh–Barabási (B): ${result.heuristics.burstinessB.toFixed(3)}\n- TTR: ${result.heuristics.ttr.toFixed(3)}\n- MTLD: ${result.heuristics.mtld.toFixed(1)}\n- Shannon Word Entropy: ${result.heuristics.wordEntropyBits.toFixed(3)} bits\n- Rasio Content/Function: ${result.heuristics.contentFunctionRatio.toFixed(2)}\n- Sinyal ID (peN-...-an / namun / kausal): ${result.heuristics.peNPrefixCount} / ${result.heuristics.namunPivotCount} / ${result.heuristics.causalStackCount}\n\n## Peta Segmen\n${segmentsMd}\n\n## Peringatan Kalibrasi\n${warningsMd || "- Tidak ada peringatan."}\n\n## Temuan\n${findingsMd || "Tidak ada temuan signifikan."}\n\n## Versi Perbaikan\n${result.combinedRewrite || "(Belum tersedia — pastikan 3 env model sudah diatur di Vercel)"}\n${rvMd}`;
       mime = "text/markdown";
     }
 
@@ -163,7 +251,7 @@ export function AuditWorkspace() {
                   Humanizer Audit
                 </h1>
                 <span className="hidden sm:inline-block text-[10px] font-medium px-2 py-0.5 rounded-full bg-emerald-soft text-emerald border border-emerald/20">
-                  v2.0 · Forensik 2026
+                  v3.0 · Agresif + Re-Audit
                 </span>
               </div>
               <p className="text-[11px] text-muted truncate">app by hapis</p>
@@ -227,7 +315,7 @@ export function AuditWorkspace() {
       <main className="flex-1 max-w-[1400px] w-full mx-auto px-4 sm:px-6 py-6">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Left Panel: Input */}
-          <section className="lg:col-span-5 rounded-2xl border border-border bg-surface p-5 space-y-4">
+          <section className="lg:col-span-5 lg:sticky lg:top-20 lg:self-start lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto rounded-2xl border border-border bg-surface p-5 space-y-4">
             <div className="flex items-center gap-1 p-1 rounded-xl bg-[#F3F1EC] w-fit">
               <button
                 type="button"
@@ -281,6 +369,22 @@ export function AuditWorkspace() {
                     <option value="auto">Auto</option>
                     <option value="id">Indonesia</option>
                     <option value="en">English</option>
+                  </select>
+                </label>
+
+                <label className="text-xs text-muted flex items-center gap-1.5">
+                  Sensitivitas:
+                  <select
+                    value={sensitivity}
+                    onChange={(e) => setSensitivity(e.target.value as SensitivityMode)}
+                    className={`rounded-lg border px-2 py-1 text-xs font-semibold focus:outline-none ${
+                      sensitivity === "agresif"
+                        ? "border-rose-300 bg-rose-50 text-rose-700"
+                        : "border-border bg-[#FCFBFA] text-ink focus:border-emerald"
+                    }`}
+                  >
+                    <option value="agresif">Agresif (Default)</option>
+                    <option value="standar">Standar</option>
                   </select>
                 </label>
               </div>
@@ -401,6 +505,15 @@ export function AuditWorkspace() {
 
           {/* Right Panel: Results */}
           <section className="lg:col-span-7 rounded-2xl border border-border bg-surface p-5 space-y-6">
+            {isAuditing && (
+              <ProgressTracker
+                steps={progressSteps}
+                percent={progressPercent}
+                elapsedSec={elapsedSec}
+                sensitivity={sensitivity}
+              />
+            )}
+
             {!result && !isAuditing && (
               <div className="py-16 px-4 text-center space-y-3">
                 <div className="mx-auto h-12 w-12 rounded-2xl bg-emerald-soft flex items-center justify-center text-emerald">
@@ -704,8 +817,154 @@ export function AuditWorkspace() {
                   </div>
 
                   {result.combinedRewrite ? (
-                    <div className="rounded-xl border border-emerald/25 bg-emerald-soft/40 p-4 text-sm leading-relaxed text-ink whitespace-pre-wrap">
-                      {result.combinedRewrite}
+                    <div className="space-y-3">
+                      {result.rewriteVerification && (
+                        <div className="rounded-xl border border-border bg-[#F9F8F5] p-3.5 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+                                  result.rewriteVerification.cleanVerdict === "Bersih"
+                                    ? "bg-emerald-soft text-emerald border-emerald/30"
+                                    : result.rewriteVerification.cleanVerdict === "Hampir Bersih"
+                                    ? "bg-amber-soft text-amber border-amber/30"
+                                    : "bg-rose-50 text-rose-700 border-rose-200"
+                                }`}
+                              >
+                                Uji Ulang: {result.rewriteVerification.cleanVerdict}
+                              </span>
+                              <span className="text-[11px] text-muted">
+                                {result.rewriteVerification.method === "synthesizer"
+                                  ? "Synthesizer Human-Centric"
+                                  : "Fallback Auditor 3"}{" "}
+                                · {result.rewriteVerification.iterationsUsed} iterasi
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 font-mono text-xs">
+                              <span className="text-muted">
+                                {result.rewriteVerification.originalScore}%
+                              </span>
+                              <span className="text-muted">→</span>
+                              <span className="font-bold text-ink">
+                                {result.rewriteVerification.rewriteScore}%
+                              </span>
+                              <span
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                  result.rewriteVerification.scoreDelta < 0
+                                    ? "bg-emerald-soft text-emerald"
+                                    : "bg-rose-50 text-rose-700"
+                                }`}
+                              >
+                                {result.rewriteVerification.scoreDelta > 0 ? "+" : ""}
+                                {result.rewriteVerification.scoreDelta} poin
+                              </span>
+                            </div>
+                          </div>
+
+                          <p className="text-xs text-muted leading-relaxed">
+                            {result.rewriteVerification.reauditNote}
+                          </p>
+
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            <div className="rounded-lg border border-border/70 bg-surface px-2.5 py-1.5">
+                              <div className="text-[10px] text-muted">CV Ritme</div>
+                              <div className="text-xs font-mono font-semibold text-ink">
+                                {result.rewriteVerification.beforeMetrics.cvSentenceLength.toFixed(2)}{" "}
+                                →{" "}
+                                {result.rewriteVerification.afterMetrics.cvSentenceLength.toFixed(2)}
+                              </div>
+                            </div>
+                            <div className="rounded-lg border border-border/70 bg-surface px-2.5 py-1.5">
+                              <div className="text-[10px] text-muted">Burstiness (B)</div>
+                              <div className="text-xs font-mono font-semibold text-ink">
+                                {result.rewriteVerification.beforeMetrics.burstinessB.toFixed(2)} →{" "}
+                                {result.rewriteVerification.afterMetrics.burstinessB.toFixed(2)}
+                              </div>
+                            </div>
+                            <div className="rounded-lg border border-border/70 bg-surface px-2.5 py-1.5">
+                              <div className="text-[10px] text-muted">Klise Tersisa</div>
+                              <div className="text-xs font-mono font-semibold text-ink">
+                                {result.rewriteVerification.beforeMetrics.clicheCount} →{" "}
+                                {result.rewriteVerification.afterMetrics.clicheCount}
+                              </div>
+                            </div>
+                            <div className="rounded-lg border border-border/70 bg-surface px-2.5 py-1.5">
+                              <div className="text-[10px] text-muted">Sitasi &amp; Angka</div>
+                              <div
+                                className={`text-xs font-mono font-semibold ${
+                                  result.rewriteVerification.factCheck.missingFacts.length === 0
+                                    ? "text-emerald"
+                                    : "text-amber"
+                                }`}
+                              >
+                                {result.rewriteVerification.factCheck.preservedCount}/
+                                {result.rewriteVerification.factCheck.totalFacts} utuh
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Mini 3-auditor re-audit breakdown */}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[10.5px] font-medium text-muted mr-1">
+                              Re-Audit 3 LLM:
+                            </span>
+                            {result.rewriteVerification.reauditAuditors.map((ra) => (
+                              <span
+                                key={ra.auditorId}
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-mono border ${
+                                  ra.status !== "ok"
+                                    ? "bg-[#F2F0EB] text-muted border-border"
+                                    : (ra.aiScoreEstimate ?? 0) < 20
+                                    ? "bg-emerald-soft text-emerald border-emerald/25"
+                                    : (ra.aiScoreEstimate ?? 0) < 40
+                                    ? "bg-amber-soft text-amber border-amber/25"
+                                    : "bg-rose-50 text-rose-700 border-rose-200"
+                                }`}
+                              >
+                                A{ra.auditorId}:{" "}
+                                {ra.status === "ok" ? `${ra.aiScoreEstimate ?? 0}%` : ra.status}
+                              </span>
+                            ))}
+                          </div>
+
+                          {result.rewriteVerification.factCheck.missingFacts.length > 0 && (
+                            <div className="rounded-lg border border-amber/30 bg-amber-soft/50 px-2.5 py-1.5 text-[11px] text-amber">
+                              Perlu dicek: sitasi/angka ini tidak terdeteksi utuh di versi perbaikan:{" "}
+                              <span className="font-mono">
+                                {result.rewriteVerification.factCheck.missingFacts.join(", ")}
+                              </span>
+                            </div>
+                          )}
+
+                          {result.rewriteVerification.remainingCliches.length > 0 && (
+                            <div className="text-[11px] text-muted">
+                              Pola klise yang masih tertangkap:{" "}
+                              <span className="font-medium text-ink">
+                                {result.rewriteVerification.remainingCliches.join(", ")}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="rounded-xl border border-emerald/25 bg-emerald-soft/40 p-4 text-sm leading-relaxed text-ink whitespace-pre-wrap">
+                        {result.combinedRewrite}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setText(result.combinedRewrite);
+                            setInputTab("text");
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald/30 bg-surface text-xs font-medium text-emerald hover:bg-emerald-soft/40 transition"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          Pakai Teks Perbaikan ke Form Kiri
+                        </button>
+                      </div>
                     </div>
                   ) : (
                     <div className="rounded-xl border border-border bg-[#F9F8F5] p-3.5 text-xs text-muted">

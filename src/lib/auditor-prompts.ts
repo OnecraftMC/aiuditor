@@ -1,5 +1,5 @@
 import { HUMANIZER_PATTERNS } from "./humanizer-patterns";
-import type { LanguageMode, RegisterMode } from "./types";
+import type { LanguageMode, RegisterMode, SensitivityMode } from "./types";
 
 const BASE_HUMANIZER_PROTECTION = `
 Aturan Perlindungan & Kalibrasi Forensik (blader/humanizer v5.0.2 + riset 2026):
@@ -29,7 +29,8 @@ export interface AuditorPromptConfig {
 export function buildAuditorPrompts(
   register: RegisterMode,
   language: LanguageMode,
-  detectedLang: "id" | "en"
+  detectedLang: "id" | "en",
+  sensitivity: SensitivityMode = "agresif"
 ): AuditorPromptConfig[] {
   const responseLang =
     language === "auto"
@@ -69,6 +70,20 @@ Catatan penting:
 - Jika teks sudah sangat alami dan tidak ada masalah berarti di area fokusmu, kembalikan "findings": [] dan "aiScoreEstimate" rendah (<20).
 `.trim();
 
+  const sensitivityDirective =
+    sensitivity === "agresif"
+      ? `
+MODE DETEKSI AGRESIF & SENSITIF AKTIF:
+- Bersikaplah SANGAT KETAT seperti detektor AI komersial teratas (Turnitin / GPTZero strict).
+- Jangan ragu menandai indikasi tipis sekalipun: transisi yang terlalu mulus, kalimat yang terlalu simetris/beraturan, pilihan diksi berprobabilitas tinggi, pembuka/penutup generik, atau struktur paragraf "terlalu rapi".
+- Jika menemukan >=2 sinyal ringan/sedang pada teks pendek/menengah, naikkan "aiScoreEstimate" secara jujur (jangan memberi diskon lunak hanya karena gaya bahasanya rapi atau akademik).
+- Hanya berikan skor <18 jika tulisan benar-benar terasa memiliki ritme manusia yang tidak seragam, sudut pandang spesifik, dan nol pola klise AI.
+`.trim()
+      : `
+MODE DETEKSI STANDAR:
+- Nilai ko-okurensi pola secara seimbang dan pertimbangkan koreksi bias penulis akademik/non-native (ESL).
+`.trim();
+
   return [
     {
       id: 1,
@@ -87,6 +102,8 @@ Catatan khusus bahasa Indonesia (Hidayat et al., 2026 & BAHTERASIA):
 - Periksa struktur esai 5-paragraf simetris atau pembuka/penutup seremonial ("Di era digital...", "Kesimpulannya...").
 
 Gaya penyampaian: langsung ke titik lemah, kalimat singkat, sebutkan jika ritme paragraf terasa monoton atau dramatis kosong.
+
+${sensitivityDirective}
 
 ${BASE_HUMANIZER_PROTECTION}
 
@@ -110,6 +127,8 @@ Catatan khusus diksi lintas bahasa & artefak humanizer:
 
 Gaya penyampaian: analitis, objektif, dan terstruktur. Bedah kata-kata klise, klaim tanpa bukti, hubungan kabur, atau dekorasi format.
 
+${sensitivityDirective}
+
 ${BASE_HUMANIZER_PROTECTION}
 
 ${jsonContract}`,
@@ -129,6 +148,8 @@ Perhatikan juga:
 - Apakah ada sisa sapaan chatbot, disclaimer batas pengetahuan, atau kalimat kaku hasil terjemahan literal bahasa Inggris ke Indonesia?
 - Apakah ada lompatan nada/register mendadak (mis. paragraf akademik mendadak jadi bahasa santai) yang sering terjadi akibat alat humanizer otomatis?
 - Susun "rewrite" dengan prinsip human-centric: variasi panjang kalimat (padukan kalimat pendek 4–8 kata dengan penjelasan 18–26 kata), mulai langsung dengan klaim utama, dan pertahankan seluruh angka serta sitasi persis seperti aslinya.
+
+${sensitivityDirective}
 
 ${BASE_HUMANIZER_PROTECTION}
 
