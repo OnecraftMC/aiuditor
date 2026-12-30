@@ -16,7 +16,7 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-2xl border border-border bg-surface p-6 shadow-xl space-y-4"
+        className="w-full max-w-lg rounded-2xl border border-border bg-surface p-6 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-4">
@@ -27,7 +27,7 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
               className="h-10 w-10 rounded-xl border border-border object-cover bg-white shrink-0"
             />
             <div>
-              <h2 className="text-lg font-semibold text-ink">Tentang Humanizer Audit</h2>
+              <h2 className="text-lg font-semibold text-ink">Tentang Humanizer Audit v2</h2>
               <p className="text-sm font-medium text-emerald mt-0.5">app by hapis</p>
             </div>
           </div>
@@ -42,13 +42,37 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
         </div>
 
         <p className="text-sm text-muted leading-relaxed">
-          <strong className="text-ink">Humanizer Audit</strong> menggabungkan pemindai
-          heuristik gaya tulis dengan 3 AI auditor paralel yang ditenagai oleh skill{" "}
+          <strong className="text-ink">Humanizer Audit v2</strong> memadukan arsitektur
+          deteksi 4-lapis berbasis riset forensik teks AI 2026 dan skill{" "}
           <span className="font-mono text-xs bg-[#F1EFEA] px-1.5 py-0.5 rounded text-ink">
             blader/humanizer v5.0.2
           </span>{" "}
-          (26 pola tulisan AI dalam kategori A–F).
+          (26 pola kategori A–F).
         </p>
+
+        <ul className="space-y-1.5 text-xs text-muted list-disc pl-5 leading-relaxed">
+          <li>
+            <strong className="text-ink">Lapis 1 (Sanitasi &amp; Anti-Bypasser):</strong>{" "}
+            mendeteksi dan menormalisasi <em>zero-width space</em>, <em>homoglyph</em> Unicode,
+            serta kontrol <em>bidi</em> sebelum analisis.
+          </li>
+          <li>
+            <strong className="text-ink">Lapis 2 (Stilometri &amp; Sliding Window):</strong>{" "}
+            menghitung <code>CV</code>, Goh–Barabási (<code>B</code>), <code>TTR</code>,{" "}
+            <code>MTLD</code>, <em>Shannon entropy</em>, sinyal korpus Indonesia, serta peta
+            segmen tumpang-tindih (~200 kata).
+          </li>
+          <li>
+            <strong className="text-ink">Lapis 3 (3 AI Auditor Paralel):</strong> menilai
+            ko-okurensi pola, menjaga akurasi terhadap bias ESL/akademik, dan mendeteksi
+            artefak parafraser/humanizer.
+          </li>
+          <li>
+            <strong className="text-ink">Lapis 4 (Kalibrasi 3-Kelas):</strong> keluaran{" "}
+            <code>Human / Mixed / AI</code>, bobot adaptif per panjang &amp; register, serta
+            penyamaran <code>*%</code> untuk indikasi rendah (1–19%).
+          </li>
+        </ul>
 
         <div className="rounded-xl border border-border bg-[#F9F8F5] p-3.5 space-y-2 text-xs">
           <p className="font-semibold text-ink">Konfigurasi Environment Variables (Vercel)</p>
@@ -66,8 +90,9 @@ AI_MODEL_3=id-model-auditor-3`}
         </div>
 
         <p className="text-xs text-muted leading-relaxed">
-          Catatan transparansi: skor persentase mengukur kemiripan terhadap pola gaya
-          tulis AI, bukan bukti forensik mutlak asal-usul sebuah teks.
+          Catatan transparansi: skor persentase mengukur kemiripan statistik dan pola gaya
+          tulis AI, bukan bukti forensik mutlak. Jangan gunakan sebagai satu-satunya dasar
+          keputusan akademik atau profesional.
         </p>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border">
