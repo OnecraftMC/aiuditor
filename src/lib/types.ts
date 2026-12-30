@@ -92,6 +92,9 @@ export interface HeuristicMetrics {
   avgSentenceLength: number;
   burstinessStdDev: number;
   cvSentenceLength: number; // sigma / mu
+  robustCv: number; // trimmed CV excluding longest outlier sentence when >=4 sentences
+  medianSentenceLength: number;
+  factualReportDensity: number; // 0-1 ratio of neutral LLM-style factual reporting sentences
   burstinessB: number; // Goh-Barabasi: (sigma - mu) / (sigma + mu) in [-1, 1]
   ttr: number; // Type-Token Ratio
   mtld: number; // Measure of Textual Lexical Diversity
@@ -118,6 +121,8 @@ export interface FactCheckReport {
 export interface RewriteMetricsSnapshot {
   heuristicScore: number;
   cvSentenceLength: number;
+  robustCv: number;
+  factualReportDensity: number;
   burstinessB: number;
   mtld: number;
   clicheCount: number;
@@ -137,6 +142,7 @@ export interface RewriteVerification {
   isRegression?: boolean; // true if rewriteScore >= originalScore
   candidateCount?: number; // how many candidates competed in Best-of-N selection
   selectedCandidateLabel?: string; // e.g. "Synthesizer #2", "Auditor 3 (Voice Coach)"
+  excludedSelfAuditorId?: 1 | 2 | 3; // auditor excluded from re-audit consensus to prevent circular self-audit
   manualEditTips?: string[]; // surgical human edit tips if not yet clean
   beforeMetrics: RewriteMetricsSnapshot;
   afterMetrics: RewriteMetricsSnapshot;

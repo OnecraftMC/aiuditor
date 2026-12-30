@@ -225,6 +225,7 @@ export async function POST(req: NextRequest) {
               label: `Auditor ${a.auditorId} (${a.roleName.split(": ")[1] || a.roleName})`,
               text: a.rewrite,
               source: "auditor_fallback",
+              authorAuditorId: a.auditorId,
             });
           }
         }
@@ -412,11 +413,14 @@ export async function POST(req: NextRequest) {
               });
             }
 
+            // Prevent circular self-audit: exclude the auditor who authored the winning candidate
+            const excludedSelfAuditorId = best.authorAuditorId;
             const reauditHybrid = computeHybridScore(
               draftMetrics,
               reauditAuditors,
               register,
-              sensitivity
+              sensitivity,
+              excludedSelfAuditorId
             );
             const remainingFindings = mergeFindings(reauditAuditors);
             const remainingCliches = Array.from(
@@ -449,6 +453,7 @@ export async function POST(req: NextRequest) {
               isRegression,
               candidateCount: ranked.length,
               selectedCandidateLabel: best.label,
+              excludedSelfAuditorId,
               manualEditTips,
               beforeMetrics: snapshotMetrics(heuristics),
               afterMetrics: snapshotMetrics(draftMetrics),

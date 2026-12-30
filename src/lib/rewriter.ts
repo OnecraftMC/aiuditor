@@ -20,6 +20,8 @@ export function snapshotMetrics(h: HeuristicMetrics): RewriteMetricsSnapshot {
   return {
     heuristicScore: h.heuristicScore,
     cvSentenceLength: h.cvSentenceLength,
+    robustCv: h.robustCv,
+    factualReportDensity: h.factualReportDensity,
     burstinessB: h.burstinessB,
     mtld: h.mtld,
     clicheCount: h.clicheHits.length,
@@ -102,12 +104,14 @@ export interface RewriteCandidate {
   label: string;
   text: string;
   source: "synthesizer" | "auditor_fallback";
+  authorAuditorId?: 1 | 2 | 3;
 }
 
 export interface RankedCandidate {
   label: string;
   text: string;
   source: "synthesizer" | "auditor_fallback";
+  authorAuditorId?: 1 | 2 | 3;
   metrics: HeuristicMetrics;
   factCheck: FactCheckReport;
   fitnessPenalty: number; // lower is better
@@ -141,10 +145,11 @@ export function rankRewriteCandidates(
     const lengthDriftPenalty =
       ratio < 0.55 ? (0.55 - ratio) * 40 : ratio > 1.45 ? (ratio - 1.45) * 35 : 0;
 
+    const effCv = metrics.sentenceCount >= 4 ? Math.min(metrics.cvSentenceLength, metrics.robustCv) : metrics.cvSentenceLength;
     const rhythmPenalty =
-      metrics.sentenceCount >= 3 && metrics.cvSentenceLength < 0.32
+      metrics.sentenceCount >= 3 && effCv < 0.32
         ? 14
-        : metrics.sentenceCount >= 3 && metrics.cvSentenceLength < 0.45
+        : metrics.sentenceCount >= 3 && effCv < 0.45
         ? 6
         : 0;
 
@@ -162,6 +167,7 @@ export function rankRewriteCandidates(
       label: cand.label,
       text: cleaned,
       source: cand.source,
+      authorAuditorId: cand.authorAuditorId,
       metrics,
       factCheck,
       fitnessPenalty: Number(fitnessPenalty.toFixed(2)),

@@ -93,7 +93,9 @@ function tokenizeWords(text: string): string[] {
 
 function splitSentences(text: string): string[] {
   return text
+    .replace(/\b(et al|sec|hlm|vol|no|fig|eq|e\.g|i\.e|vs|dr|prof|pp|mr|mrs|ms|dkk)\./gi, "$1\u0000")
     .split(/(?<=[.!?])\s+/)
+    .map((s) => s.replace(/\u0000/g, "."))
     .map((s) => s.trim())
     .filter((s) => s.length > 3);
 }
@@ -266,6 +268,53 @@ function computeSegmentScores(rawWords: string[], sensitivity: SensitivityMode):
   return segments;
 }
 
+function computeMedian(values: number[]): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid];
+}
+
+function computeRobustCv(lengths: number[]): number {
+  if (lengths.length === 0) return 0;
+  if (lengths.length < 4) {
+    const avg = lengths.reduce((a, b) => a + b, 0) / lengths.length;
+    if (avg <= 0) return 0;
+    const variance = lengths.reduce((a, b) => a + (b - avg) ** 2, 0) / lengths.length;
+    return Number((Math.sqrt(variance) / avg).toFixed(3));
+  }
+  // Drop the single longest outlier sentence so 1 citation-packed sentence cannot fake human burstiness
+  const sorted = [...lengths].sort((a, b) => a - b);
+  const trimmed = sorted.slice(0, sorted.length - 1);
+  const avg = trimmed.reduce((a, b) => a + b, 0) / trimmed.length;
+  if (avg <= 0) return 0;
+  const variance = trimmed.reduce((a, b) => a + (b - avg) ** 2, 0) / trimmed.length;
+  return Number((Math.sqrt(variance) / avg).toFixed(3));
+}
+
+const REPORTING_VERB_RE =
+  /\b(mencatat|diperkirakan|menunjukkan|mencapai|berasal dari|naik|meningkat|lonjakannya|terkonsentrasi|perlu dibaca|mempercepat|memaksimalkan|mengindikasikan|ditemukan|dilaporkan|noted|estimated|projected|reached|indicates|shows|demonstrates|highlights|suggests|reported|concentrated|accelerated|optimizes)\b/i;
+
+const DATA_SIGNAL_RE =
+  /(\d+(?:[.,]\d+)?\s*(?:miliar|juta|ribu|%|TWh|GW|MW|GWh|liter|ton|kali|tahun)?|\b20\d{2}\b|\([^()]*\d+[^()]*\)|et al\.)/i;
+
+function computeFactualReportDensity(sentences: string[]): number {
+  if (sentences.length === 0) return 0;
+  let flagged = 0;
+  for (const s of sentences) {
+    const hasReporting = REPORTING_VERB_RE.test(s);
+    const hasData = DATA_SIGNAL_RE.test(s);
+    if (hasReporting && hasData) {
+      flagged++;
+    } else if (hasData && (s.match(/\d+/g) || []).length >= 2) {
+      flagged += 0.7;
+    } else if (hasReporting && /\b(juga|sekitar|hampir|lebih|antara lain|untuk)\b/i.test(s)) {
+      flagged += 0.5;
+    }
+  }
+  return Number(clamp(flagged / sentences.length, 0, 1).toFixed(3));
+}
+
 export function runHeuristics(cleanText: string, sensitivity: SensitivityMode = "agresif"): HeuristicMetrics {
   const trimmed = cleanText.trim();
   const rawWords = trimmed.split(/\s+/).filter(Boolean);
@@ -280,6 +329,13 @@ export function runHeuristics(cleanText: string, sensitivity: SensitivityMode = 
     cv: cvSentenceLength,
     burstinessB,
   } = computeBasicStats(trimmed);
+
+  const sentenceLengths = sentences
+    .map((s) => (s.match(/[\p{L}\p{N}]+/gu) || []).length)
+    .filter((n) => n > 0);
+  const medianSentenceLength = Number(computeMedian(sentenceLengths).toFixed(1));
+  const robustCv = computeRobustCv(sentenceLengths);
+  const factualReportDensity = computeFactualReportDensity(sentences);
 
   const mtld = computeMtld(tokens);
   const wordEntropyBits = computeWordEntropyBits(tokens);
@@ -341,17 +397,26 @@ export function runHeuristics(cleanText: string, sensitivity: SensitivityMode = 
   }
 
   const isAggressive = sensitivity === "agresif";
+  const effectiveCv = isAggressive && sentenceCount >= 4 ? Math.min(cvSentenceLength, robustCv) : cvSentenceLength;
 
   // Add structural rhythm & Indonesian corpus signals to Category B
-  if (sentenceCount >= 3 && cvSentenceLength < 0.22) {
+  if (sentenceCount >= 3 && effectiveCv < 0.22) {
     categoryBuckets.B.weight += isAggressive ? 18 : 14;
     categoryBuckets.B.hits += 1;
-  } else if (sentenceCount >= 3 && cvSentenceLength < 0.32) {
+  } else if (sentenceCount >= 3 && effectiveCv < 0.32) {
     categoryBuckets.B.weight += isAggressive ? 12 : 7;
     categoryBuckets.B.hits += 1;
-  } else if (isAggressive && sentenceCount >= 3 && cvSentenceLength < 0.45) {
+  } else if (isAggressive && sentenceCount >= 3 && effectiveCv < 0.45) {
     categoryBuckets.B.weight += 6;
     categoryBuckets.B.hits += 1;
+  }
+
+  // LLM Factual-Report Density fingerprint (catches cliché-free neutral data summaries)
+  const factualDensityThreshold = isAggressive ? 0.5 : 0.65;
+  if (sentenceCount >= 3 && factualReportDensity >= factualDensityThreshold) {
+    const denseBonus = factualReportDensity >= 0.75 ? 14 : 9;
+    categoryBuckets.C.weight += isAggressive ? denseBonus : Math.round(denseBonus * 0.65);
+    categoryBuckets.C.hits += 1;
   }
 
   if (sentenceCount >= 3 && burstinessB < (isAggressive ? -0.5 : -0.65)) {
@@ -385,7 +450,7 @@ export function runHeuristics(cleanText: string, sensitivity: SensitivityMode = 
     categoryBuckets.B.hits += 1;
   }
   // Extra aggressive signal: long uniform average sentence length typical of LLM prose
-  if (isAggressive && sentenceCount >= 3 && avgSentenceLength >= 22 && avgSentenceLength <= 29 && cvSentenceLength < 0.42) {
+  if (isAggressive && sentenceCount >= 3 && avgSentenceLength >= 20 && avgSentenceLength <= 29 && effectiveCv < 0.45) {
     categoryBuckets.B.weight += 6;
     categoryBuckets.B.hits += 1;
   }
@@ -415,18 +480,25 @@ export function runHeuristics(cleanText: string, sensitivity: SensitivityMode = 
 
   const totalRawWeight = Object.values(categoryBuckets).reduce((acc, b) => acc + b.weight, 0);
   const uniformityPenalty = isAggressive
-    ? sentenceCount >= 3 && cvSentenceLength < 0.22
+    ? sentenceCount >= 3 && effectiveCv < 0.22
       ? 18
-      : sentenceCount >= 3 && cvSentenceLength < 0.34
+      : sentenceCount >= 3 && effectiveCv < 0.34
       ? 12
-      : sentenceCount >= 3 && cvSentenceLength < 0.45
+      : sentenceCount >= 3 && effectiveCv < 0.45
       ? 6
       : 0
-    : sentenceCount >= 3 && cvSentenceLength < 0.22
+    : sentenceCount >= 3 && effectiveCv < 0.22
     ? 14
-    : sentenceCount >= 3 && cvSentenceLength < 0.35
+    : sentenceCount >= 3 && effectiveCv < 0.35
     ? 6
     : 0;
+
+  const factualReportPenalty =
+    sentenceCount >= 3 && factualReportDensity >= factualDensityThreshold
+      ? isAggressive
+        ? Math.round(factualReportDensity * 20)
+        : Math.round(factualReportDensity * 10)
+      : 0;
 
   // Aggressive mode also flags moderately low lexical diversity
   const mtldPenalty = isAggressive
@@ -446,7 +518,8 @@ export function runHeuristics(cleanText: string, sensitivity: SensitivityMode = 
     uniformityPenalty +
     cooccurrenceBonus +
     mtldPenalty +
-    singleHitFloor;
+    singleHitFloor +
+    factualReportPenalty;
 
   const segments = computeSegmentScores(rawWords, sensitivity);
 
@@ -457,6 +530,9 @@ export function runHeuristics(cleanText: string, sensitivity: SensitivityMode = 
     avgSentenceLength: Number(avgSentenceLength.toFixed(1)),
     burstinessStdDev: Number(burstinessStdDev.toFixed(1)),
     cvSentenceLength,
+    robustCv,
+    medianSentenceLength,
+    factualReportDensity,
     burstinessB,
     ttr,
     mtld,

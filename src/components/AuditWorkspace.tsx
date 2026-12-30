@@ -270,7 +270,7 @@ export function AuditWorkspace() {
                   Humanizer Audit
                 </h1>
                 <span className="hidden sm:inline-block text-[10px] font-medium px-2 py-0.5 rounded-full bg-emerald-soft text-emerald border border-emerald/20">
-                  v4.0 · Edit Bedah + Best-of-N
+                  v4.1 · Anti-Bias + Robust CV
                 </span>
               </div>
               <p className="text-[11px] text-muted truncate">app by hapis</p>
@@ -649,15 +649,15 @@ export function AuditWorkspace() {
 
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                     <StatTile
-                      label="CV Panjang Kalimat"
-                      value={result.heuristics.cvSentenceLength.toFixed(2)}
-                      hint={
-                        result.heuristics.cvSentenceLength < 0.25
+                      label="CV / Robust CV"
+                      value={`${result.heuristics.cvSentenceLength.toFixed(2)} / ${result.heuristics.robustCv.toFixed(2)}`}
+                      hint={`Median ${result.heuristics.medianSentenceLength.toFixed(0)} kata · ${
+                        Math.min(result.heuristics.cvSentenceLength, result.heuristics.robustCv) < 0.32
                           ? "Seragam (ciri AI)"
-                          : result.heuristics.cvSentenceLength < 0.45
-                          ? "Cukup bervariasi"
+                          : Math.min(result.heuristics.cvSentenceLength, result.heuristics.robustCv) < 0.45
+                          ? "Cukup datar"
                           : "Fluktuatif alami"
-                      }
+                      }`}
                     />
                     <StatTile
                       label="Goh–Barabási (B)"
@@ -679,9 +679,13 @@ export function AuditWorkspace() {
                       hint="Ketidakpastian diksi"
                     />
                     <StatTile
-                      label="Content / Function"
-                      value={result.heuristics.contentFunctionRatio.toFixed(2)}
-                      hint="Rasio kelas kata"
+                      label="Kepadatan Laporan Faktual"
+                      value={`${Math.round(result.heuristics.factualReportDensity * 100)}%`}
+                      hint={
+                        result.heuristics.factualReportDensity >= 0.5
+                          ? "Pola ringkasan data LLM"
+                          : "Wajar"
+                      }
                     />
                     <StatTile
                       label={
@@ -945,28 +949,43 @@ export function AuditWorkspace() {
                           </div>
 
                           {/* Mini 3-auditor re-audit breakdown */}
+                          <p className="text-[10px] text-muted italic">
+                            Catatan: skor di atas mengukur pola gaya, struktur &amp; penilaian LLM — bukan skor perplexity token-level seperti ZeroGPT/GPTZero.
+                          </p>
                           {result.rewriteVerification.reauditAuditors.length > 0 && (
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="text-[10.5px] font-medium text-muted mr-1">
                               Re-Audit 3 LLM:
                             </span>
-                            {result.rewriteVerification.reauditAuditors.map((ra) => (
-                              <span
-                                key={ra.auditorId}
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-mono border ${
-                                  ra.status !== "ok"
-                                    ? "bg-[#F2F0EB] text-muted border-border"
-                                    : (ra.aiScoreEstimate ?? 0) < 20
-                                    ? "bg-emerald-soft text-emerald border-emerald/25"
-                                    : (ra.aiScoreEstimate ?? 0) < 40
-                                    ? "bg-amber-soft text-amber border-amber/25"
-                                    : "bg-rose-50 text-rose-700 border-rose-200"
-                                }`}
-                              >
-                                A{ra.auditorId}:{" "}
-                                {ra.status === "ok" ? `${ra.aiScoreEstimate ?? 0}%` : ra.status}
-                              </span>
-                            ))}
+                            {result.rewriteVerification.reauditAuditors.map((ra) => {
+                              const isSelfExcluded =
+                                result.rewriteVerification?.excludedSelfAuditorId === ra.auditorId;
+                              return (
+                                <span
+                                  key={ra.auditorId}
+                                  title={
+                                    isSelfExcluded
+                                      ? "Penulis kandidat pemenang — dikecualikan dari konsensus agar tidak menilai tulisannya sendiri"
+                                      : undefined
+                                  }
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-mono border ${
+                                    isSelfExcluded
+                                      ? "bg-[#F2F0EB] text-muted border-dashed border-border line-through"
+                                      : ra.status !== "ok"
+                                      ? "bg-[#F2F0EB] text-muted border-border"
+                                      : (ra.aiScoreEstimate ?? 0) < 20
+                                      ? "bg-emerald-soft text-emerald border-emerald/25"
+                                      : (ra.aiScoreEstimate ?? 0) < 40
+                                      ? "bg-amber-soft text-amber border-amber/25"
+                                      : "bg-rose-50 text-rose-700 border-rose-200"
+                                  }`}
+                                >
+                                  A{ra.auditorId}:{" "}
+                                  {ra.status === "ok" ? `${ra.aiScoreEstimate ?? 0}%` : ra.status}
+                                  {isSelfExcluded ? " (penulis)" : ""}
+                                </span>
+                              );
+                            })}
                           </div>
                           )}
 

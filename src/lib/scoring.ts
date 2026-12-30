@@ -28,7 +28,8 @@ export function computeHybridScore(
   heuristics: HeuristicMetrics,
   auditors: AuditorResult[],
   registerUsed: RegisterMode,
-  sensitivity: SensitivityMode
+  sensitivity: SensitivityMode,
+  excludeAuditorId?: 1 | 2 | 3
 ): {
   finalAiPercentage: number;
   auditorConsensusScore: number | null;
@@ -41,7 +42,10 @@ export function computeHybridScore(
 } {
   const isAggressive = sensitivity === "agresif";
   const activeAuditors = auditors.filter(
-    (a) => a.status === "ok" && typeof a.aiScoreEstimate === "number"
+    (a) =>
+      a.status === "ok" &&
+      typeof a.aiScoreEstimate === "number" &&
+      a.auditorId !== excludeAuditorId
   );
 
   const auditorConsensusScore =
@@ -86,9 +90,19 @@ export function computeHybridScore(
     else if (registerUsed === "Profesional") registerAdjustment = -2;
   }
 
-  const baseScore =
+  const weightedScore =
     heuristics.heuristicScore * heuristicWeight +
     (auditorConsensusScore ?? 0) * auditorWeight;
+
+  // In Agresif mode, never let a 0% heuristic dilute LLM consensus (nor let lenient LLM silence high heuristics)
+  const baseScore =
+    isAggressive && auditorConsensusScore !== null
+      ? Math.max(
+          weightedScore,
+          auditorConsensusScore * 0.95,
+          heuristics.heuristicScore * 0.9
+        )
+      : weightedScore;
 
   const finalAiPercentage = Math.round(clamp(baseScore + registerAdjustment));
 
