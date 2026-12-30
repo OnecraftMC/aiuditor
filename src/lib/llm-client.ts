@@ -39,13 +39,6 @@ function normalizeSeverity(val: unknown): Severity {
   return "sedang";
 }
 
-function normalizeConfidence(val: unknown): "rendah" | "sedang" | "tinggi" {
-  const s = String(val || "").toLowerCase();
-  if (s === "tinggi" || s === "high") return "tinggi";
-  if (s === "rendah" || s === "low") return "rendah";
-  return "sedang";
-}
-
 function normalizeCategory(val: unknown, patternId: number): CategoryId {
   const s = String(val || "").toUpperCase();
   if (["A", "B", "C", "D", "E", "F"].includes(s)) return s as CategoryId;
@@ -91,7 +84,7 @@ export async function callAuditor(
       signal: controller.signal,
       body: JSON.stringify({
         model: modelId,
-        temperature: 0.2,
+        temperature: 0.25,
         messages: [
           { role: "system", content: config.systemPrompt },
           {
@@ -141,9 +134,6 @@ export async function callAuditor(
       ? Math.round(Math.max(0, Math.min(100, rawScore)))
       : Math.min(100, findings.length * 18);
 
-    const humanizerSuspected = Boolean(parsed.humanizerSuspected);
-    const humanizerNote = String(parsed.humanizerNote || "").trim();
-
     return {
       auditorId: config.id,
       roleName: config.roleName,
@@ -153,9 +143,6 @@ export async function callAuditor(
       status: "ok",
       summary: String(parsed.summary || "Audit selesai dijalankan.").trim(),
       aiScoreEstimate,
-      confidence: normalizeConfidence(parsed.confidence),
-      humanizerSuspected,
-      humanizerNote,
       findings,
       rewrite: String(parsed.rewrite || "").trim(),
       latencyMs: Date.now() - startedAt,

@@ -1,42 +1,24 @@
 "use client";
 
-import type {
-  CategoryScore,
-  Classification,
-  ConfidenceLevel,
-} from "@/lib/types";
+import type { CategoryScore } from "@/lib/types";
 
 interface ScoreGaugeProps {
   percentage: number;
-  displayScore: string;
-  maskedLowScore: boolean;
-  classification: Classification;
-  confidenceLevel: ConfidenceLevel;
   riskLevel: "Rendah" | "Sedang" | "Tinggi";
   riskSummary: string;
   categoryScores: CategoryScore[];
   heuristicScore: number;
   auditorConsensusScore: number | null;
-  heuristicWeight: number;
-  auditorWeight: number;
-  registerAdjustment: number;
   activeAuditorCount: number;
 }
 
 export function ScoreGauge({
   percentage,
-  displayScore,
-  maskedLowScore,
-  classification,
-  confidenceLevel,
   riskLevel,
   riskSummary,
   categoryScores,
   heuristicScore,
   auditorConsensusScore,
-  heuristicWeight,
-  auditorWeight,
-  registerAdjustment,
   activeAuditorCount,
 }: ScoreGaugeProps) {
   const clamped = Math.max(0, Math.min(100, percentage));
@@ -45,32 +27,18 @@ export function ScoreGauge({
   const dashOffset = circumference - (clamped / 100) * circumference;
 
   const toneColor =
-    classification === "AI"
+    riskLevel === "Tinggi"
       ? "#C0392B"
-      : classification === "Mixed"
+      : riskLevel === "Sedang"
       ? "#C97A1A"
       : "#0F7A5A";
 
   const badgeClasses =
-    classification === "AI"
+    riskLevel === "Tinggi"
       ? "bg-crimson-soft text-crimson border-crimson/20"
-      : classification === "Mixed"
+      : riskLevel === "Sedang"
       ? "bg-amber-soft text-amber border-amber/20"
       : "bg-emerald-soft text-emerald border-emerald/20";
-
-  const classLabel =
-    classification === "AI"
-      ? "AI-Dominant"
-      : classification === "Mixed"
-      ? "Mixed / Campuran"
-      : "Human-Like";
-
-  const confBadgeClasses =
-    confidenceLevel === "Tinggi"
-      ? "bg-emerald-soft text-emerald border-emerald/20"
-      : confidenceLevel === "Sedang"
-      ? "bg-[#F1EFEA] text-ink border-border"
-      : "bg-amber-soft text-amber border-amber/20";
 
   return (
     <div className="space-y-5">
@@ -100,13 +68,8 @@ export function ScoreGauge({
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center">
             <span className="text-xl font-bold tracking-tight text-ink">
-              {displayScore}
+              {clamped}%
             </span>
-            {maskedLowScore && (
-              <span className="text-[9px] text-muted leading-none mt-0.5">
-                &lt;20%
-              </span>
-            )}
           </div>
         </div>
 
@@ -114,41 +77,23 @@ export function ScoreGauge({
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-semibold text-ink">Indikasi Gaya AI</h2>
             <span
-              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${badgeClasses}`}
+              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${badgeClasses}`}
             >
-              {classLabel}
-            </span>
-            <span
-              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border ${confBadgeClasses}`}
-            >
-              Keyakinan: {confidenceLevel}
+              {riskLevel}
             </span>
           </div>
           <p className="text-sm text-muted leading-relaxed">{riskSummary}</p>
           <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-xs text-muted">
             <span>
-              Stilometri &amp; heuristik ({Math.round(heuristicWeight * 100)}%):{" "}
+              Heuristik teks:{" "}
               <strong className="text-ink font-medium">{heuristicScore}%</strong>
             </span>
             <span>
-              Auditor ({activeAuditorCount}/3
-              {auditorWeight > 0 ? `, ${Math.round(auditorWeight * 100)}%` : ""}):{" "}
+              Konsensus auditor ({activeAuditorCount}/3):{" "}
               <strong className="text-ink font-medium">
-                {auditorConsensusScore !== null
-                  ? `${auditorConsensusScore}%`
-                  : "Mode lokal"}
+                {auditorConsensusScore !== null ? `${auditorConsensusScore}%` : "Mode offline"}
               </strong>
             </span>
-            {registerAdjustment !== 0 && (
-              <span>
-                Koreksi register:{" "}
-                <strong className="text-ink font-medium">
-                  {registerAdjustment > 0
-                    ? `+${registerAdjustment}`
-                    : registerAdjustment}
-                </strong>
-              </span>
-            )}
           </div>
         </div>
       </div>
@@ -158,9 +103,7 @@ export function ScoreGauge({
           <h3 className="text-sm font-semibold text-ink">
             Analisis Pola Humanizer (A–F)
           </h3>
-          <span className="text-xs text-muted">
-            26 pola · risiko {riskLevel.toLowerCase()}
-          </span>
+          <span className="text-xs text-muted">26 pola gaya tulis</span>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
           {categoryScores.map((cat) => {
