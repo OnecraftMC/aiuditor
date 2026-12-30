@@ -6,6 +6,10 @@ export type RegisterMode = "Akademik" | "Profesional" | "Santai/Blog" | "Bebas";
 
 export type LanguageMode = "auto" | "id" | "en";
 
+export type Classification = "Human" | "Mixed" | "AI";
+
+export type ConfidenceLevel = "Rendah" | "Sedang" | "Tinggi";
+
 export interface HumanizerPattern {
   id: number;
   category: CategoryId;
@@ -37,6 +41,9 @@ export interface AuditorResult {
   status: "ok" | "error" | "not_configured";
   summary: string;
   aiScoreEstimate: number | null;
+  confidence?: "rendah" | "sedang" | "tinggi";
+  humanizerSuspected?: boolean;
+  humanizerNote?: string;
   findings: AuditFinding[];
   rewrite: string;
   errorMessage?: string;
@@ -50,29 +57,74 @@ export interface CategoryScore {
   hitCount: number;
 }
 
+export interface ObfuscationReport {
+  hasObfuscation: boolean;
+  obfuscationRiskScore: number; // 0-100
+  zeroWidthCount: number;
+  homoglyphCount: number;
+  softHyphenCount: number;
+  bidiControlCount: number;
+  extraSpaceCount: number;
+  curlyQuoteCount: number;
+  samples: string[];
+  summary: string;
+}
+
+export interface SegmentScore {
+  index: number;
+  startWord: number;
+  endWord: number;
+  wordCount: number;
+  score: number; // 0-100
+  cv: number;
+  ttr: number;
+  hitCount: number;
+  label: "Alami" | "Campuran" | "Pola AI";
+  preview: string;
+}
+
 export interface HeuristicMetrics {
   heuristicScore: number; // 0-100
   wordCount: number;
   sentenceCount: number;
   avgSentenceLength: number;
   burstinessStdDev: number;
+  cvSentenceLength: number; // sigma / mu
+  burstinessB: number; // Goh-Barabasi: (sigma - mu) / (sigma + mu) in [-1, 1]
+  ttr: number; // Type-Token Ratio
+  mtld: number; // Measure of Textual Lexical Diversity
+  wordEntropyBits: number; // Shannon entropy in bits
+  contentFunctionRatio: number; // content words / function words
+  cooccurrenceCategories: number; // how many distinct categories A-F fired
   clicheHits: Array<{ phrase: string; patternId: number; category: CategoryId }>;
   emDashCount: number;
   repeatedOpeners: number;
   passiveRatio: number;
-  naturalTypoBonus: number;
+  peNPrefixCount: number; // ID nominalization peN- (Hidayat et al., 2026)
+  namunPivotCount: number; // recurring "namun" pivot (Hidayat et al., 2026)
+  causalStackCount: number; // karena/sehingga/akibatnya stacking (BAHTERASIA)
   categoryScores: CategoryScore[];
+  segments: SegmentScore[];
 }
 
 export interface AuditResponse {
-  finalAiPercentage: number; // 0-100 hybrid score
+  finalAiPercentage: number; // 0-100 calibrated hybrid score
+  displayScore: string; // e.g. "62%" or "*%" when masked (1-19%)
+  maskedLowScore: boolean;
+  classification: Classification; // Human / Mixed / AI
+  confidenceLevel: ConfidenceLevel;
   riskLevel: "Rendah" | "Sedang" | "Tinggi";
   riskSummary: string;
+  registerUsed: RegisterMode;
+  warnings: string[];
+  obfuscation: ObfuscationReport;
+  segments: SegmentScore[];
   scoringBreakdown: {
     heuristicScore: number;
     auditorConsensusScore: number | null;
     heuristicWeight: number;
     auditorWeight: number;
+    registerAdjustment: number;
     activeAuditorCount: number;
   };
   detectedLanguage: "id" | "en";

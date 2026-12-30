@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, CheckCircle2, Clock } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle2, Clock } from "lucide-react";
 import { getPatternById } from "@/lib/humanizer-patterns";
 import type { AuditorResult } from "@/lib/types";
 
@@ -13,7 +13,7 @@ export function AuditorCards({ auditors }: AuditorCardsProps) {
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold text-ink">Hasil Evaluasi 3 AI Auditor</h3>
-        <span className="text-xs text-muted">Kritik paralel per kategori pola</span>
+        <span className="text-xs text-muted">Kritik paralel &amp; deteksi artefak humanizer</span>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-3">
@@ -43,6 +43,11 @@ export function AuditorCards({ auditors }: AuditorCardsProps) {
                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#F1EFEA] text-muted font-medium">
                     Pola {auditor.focusCategories.join(" & ")}
                   </span>
+                  {auditor.confidence && isOk && (
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-soft text-emerald font-medium capitalize">
+                      {auditor.confidence}
+                    </span>
+                  )}
                   {auditor.latencyMs !== undefined && isOk && (
                     <span className="inline-flex items-center gap-0.5 text-[10px] text-muted">
                       <Clock className="h-2.5 w-2.5" />
@@ -53,6 +58,17 @@ export function AuditorCards({ auditors }: AuditorCardsProps) {
               </div>
 
               <p className="text-xs text-ink/90 leading-relaxed">{auditor.summary}</p>
+
+              {isOk && auditor.humanizerSuspected && (
+                <div className="rounded-lg bg-crimson-soft border border-crimson/20 p-2 text-[11px] text-crimson flex items-start gap-1.5 leading-relaxed">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                  <span>
+                    <strong>Indikasi parafraser/humanizer:</strong>{" "}
+                    {auditor.humanizerNote ||
+                      "Ditemukan pola sinonim canggung atau pergeseran register mendadak."}
+                  </span>
+                </div>
+              )}
 
               {isOk && auditor.aiScoreEstimate !== null && (
                 <div className="flex items-center justify-between text-xs pt-1 border-t border-border/80">

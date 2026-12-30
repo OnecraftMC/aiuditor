@@ -3,17 +3,19 @@ import { buildAuditorPrompts } from "@/lib/auditor-prompts";
 import { detectLanguage, runHeuristics } from "@/lib/heuristics";
 import { callAuditor } from "@/lib/llm-client";
 import { buildAuditResponse } from "@/lib/scoring";
+import { sanitizeText } from "@/lib/text-sanitizer";
 import type { AuditorResult, LanguageMode, RegisterMode } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const MAX_TEXT_CHARS = 20000;
+const MAX_TEXT_CHARS = 25000;
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => null);
-    const rawText = typeof body?.text === "string" ? body.text.trim() : "";
+    const rawText = typeof body?.text === "string" ? body.text : "";
+    const trimmedRaw = rawText.trim();
     const register: RegisterMode = ["Akademik", "Profesional", "Santai/Blog", "Bebas"].includes(
       body?.register
     )
@@ -23,23 +25,28 @@ export async function POST(req: NextRequest) {
       ? body.language
       : "auto";
 
-    if (rawText.length < 20) {
+    if (trimmedRaw.length < 20) {
       return NextResponse.json(
         { error: "Masukkan minimal 20 karakter teks agar audit bermakna." },
         { status: 400 }
       );
     }
 
-    if (rawText.length > MAX_TEXT_CHARS) {
+    if (trimmedRaw.length > MAX_TEXT_CHARS) {
       return NextResponse.json(
         { error: `Panjang teks melebihi batas ${MAX_TEXT_CHARS.toLocaleString("id-ID")} karakter.` },
         { status: 400 }
       );
     }
 
-    const detectedLang = language === "auto" ? detectLanguage(rawText) : language;
-    const heuristics = runHeuristics(rawText);
+    // Layer 1: Unicode sanitization & anti-bypasser inspection
+    const { cleanText, report: obfuscation } = sanitizeText(rawText);
 
+    // Layer 2: Language detection, stylometry, expanded ID/EN patterns & sliding window
+    const detectedLang = language === "auto" ? detectLanguage(cleanText) : language;
+    const heuristics = runHeuristics(cleanText);
+
+    // Layer 3: Parallel 3 AI Auditors
     const apiUrl = process.env.AI_API_URL?.trim() || "";
     const apiKey = process.env.AI_API_KEY?.trim() || "";
     const modelIds = [
@@ -56,7 +63,7 @@ export async function POST(req: NextRequest) {
 
     const settled = await Promise.allSettled(
       promptConfigs.map((cfg, idx) =>
-        callAuditor(cfg, modelIds[idx], rawText, apiUrl, apiKey, timeoutMs)
+        callAuditor(cfg, modelIds[idx], cleanText, apiUrl, apiKey, timeoutMs)
       )
     );
 
@@ -78,7 +85,14 @@ export async function POST(req: NextRequest) {
       };
     });
 
-    const response = buildAuditResponse(detectedLang, heuristics, auditors);
+    // Layer 4: Adaptive calibrated 3-class scoring & false-positive protection
+    const response = buildAuditResponse(
+      detectedLang,
+      register,
+      obfuscation,
+      heuristics,
+      auditors
+    );
     return NextResponse.json(response);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Terjadi kesalahan saat memproses audit.";

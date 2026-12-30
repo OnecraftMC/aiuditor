@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Check,
   Copy,
   Download,
@@ -10,6 +11,7 @@ import {
   Info,
   Loader2,
   RotateCcw,
+  ShieldCheck,
   Sparkles,
   Upload,
 } from "lucide-react";
@@ -24,7 +26,7 @@ import type {
   RegisterMode,
 } from "@/lib/types";
 
-const SAMPLE_TEXT = `Mengetik di papan ketik sangatlah mudah, mencari tahu suatu hal di AI memang mempermudah. Hanya hitungan beberapa detik, jawaban telah di dapat. Namun, di balik semua itu ada banyak komputer besar bekerja keras yang membutuhkan energi dan air terus menerus. Terdengar mustahil karena kompter membutuhkan air, namun semua itu nyata. Air dibutuhkan untuk mendinginkan mesin computer yang menghasilkan panas (Sandalow et al. 15-30), sedangkan energi digunakan untuk mengoperasikan perangkat TI di pusat data yang nanti menghasilkan panas. Karena itu, air dan energi harus saling mengimbangi agar suhu tetap stabil (Gröger et al. sec. 2.2.1). Dengan demikian, walau AI memberi kemudahan dan efisiensi yang hebat, pengguna harus bijak dalam menggunakannya agar seimbang dengan teknologi yang ramah lingkungan.`;
+const SAMPLE_TEXT = `Mengetik di papan ketik sangatlah mudah, mencari tahu suatu hal di AI memang mempermudah. Hanya hitungan beberapa detik, jawaban telah didapat. Namun, di balik semua itu ada banyak komputer besar bekerja keras yang membutuhkan energi dan air terus menerus. Terdengar mustahil karena komputer membutuhkan air, namun semua itu nyata. Air dibutuhkan untuk mendinginkan mesin komputer yang menghasilkan panas (Sandalow et al. 15-30), sedangkan energi digunakan untuk mengoperasikan perangkat TI di pusat data yang nanti menghasilkan panas. Karena itu, air dan energi harus saling mengimbangi agar suhu tetap stabil (Gröger et al. sec. 2.2.1). Dengan demikian, walau AI memberi kemudahan dan efisiensi yang hebat, pengguna harus bijak dalam menggunakannya agar seimbang dengan teknologi yang ramah lingkungan.`;
 
 export function AuditWorkspace() {
   const [inputTab, setInputTab] = useState<"text" | "file">("text");
@@ -121,7 +123,15 @@ export function AuditWorkspace() {
             `- **Pola #${f.patternId} (${f.category}, ${f.severity})** — "${f.quote}"\n  - Catatan (${f.auditorName}): ${f.issue}\n  - Saran: ${f.suggestion}`
         )
         .join("\n");
-      content = `# Laporan Humanizer Audit\n> app by hapis · https://github.com/OnecraftMC · blader/humanizer v5.0.2\n\n- **Indikasi Gaya AI:** ${result.finalAiPercentage}% (${result.riskLevel})\n- **Heuristik Teks:** ${result.scoringBreakdown.heuristicScore}%\n- **Konsensus Auditor:** ${result.scoringBreakdown.auditorConsensusScore ?? "N/A"}%\n\n## Temuan\n${findingsMd || "Tidak ada temuan signifikan."}\n\n## Versi Perbaikan\n${result.combinedRewrite || "(Belum tersedia — pastikan 3 env model sudah diatur di Vercel)"}\n`;
+      const segmentsMd = result.segments
+        .map(
+          (s) =>
+            `- Segmen ${s.index} (kata ${s.startWord}–${s.endWord}): **${s.score}%** (${s.label}, CV ${s.cv.toFixed(2)}, TTR ${s.ttr.toFixed(2)})`
+        )
+        .join("\n");
+      const warningsMd = result.warnings.map((w) => `- ${w}`).join("\n");
+
+      content = `# Laporan Humanizer Audit v2\n> app by hapis · https://github.com/OnecraftMC · blader/humanizer v5.0.2 + Riset Forensik 2026\n\n- **Klasifikasi:** ${result.classification} (${result.displayScore} · risiko ${result.riskLevel})\n- **Keyakinan:** ${result.confidenceLevel}\n- **Register:** ${result.registerUsed} (koreksi ${result.scoringBreakdown.registerAdjustment})\n- **Stilometri & Heuristik:** ${result.scoringBreakdown.heuristicScore}% (bobot ${Math.round(result.scoringBreakdown.heuristicWeight * 100)}%)\n- **Konsensus Auditor:** ${result.scoringBreakdown.auditorConsensusScore ?? "N/A"}% (bobot ${Math.round(result.scoringBreakdown.auditorWeight * 100)}%)\n- **Sanitasi / Anti-Bypasser:** ${result.obfuscation.summary}\n\n## Metrik Stilometri\n- CV panjang kalimat: ${result.heuristics.cvSentenceLength.toFixed(3)}\n- Goh–Barabási (B): ${result.heuristics.burstinessB.toFixed(3)}\n- TTR: ${result.heuristics.ttr.toFixed(3)}\n- MTLD: ${result.heuristics.mtld.toFixed(1)}\n- Shannon Word Entropy: ${result.heuristics.wordEntropyBits.toFixed(3)} bits\n- Rasio Content/Function: ${result.heuristics.contentFunctionRatio.toFixed(2)}\n- Sinyal ID (peN-...-an / namun / kausal): ${result.heuristics.peNPrefixCount} / ${result.heuristics.namunPivotCount} / ${result.heuristics.causalStackCount}\n\n## Peta Segmen\n${segmentsMd}\n\n## Peringatan Kalibrasi\n${warningsMd || "- Tidak ada peringatan."}\n\n## Temuan\n${findingsMd || "Tidak ada temuan signifikan."}\n\n## Versi Perbaikan\n${result.combinedRewrite || "(Belum tersedia — pastikan 3 env model sudah diatur di Vercel)"}\n`;
       mime = "text/markdown";
     }
 
@@ -152,8 +162,8 @@ export function AuditWorkspace() {
                 <h1 className="text-base font-bold text-ink truncate">
                   Humanizer Audit
                 </h1>
-                <span className="hidden sm:inline-block text-[10px] font-medium px-2 py-0.5 rounded-full bg-[#F1EFEA] text-muted">
-                  v5.0.2
+                <span className="hidden sm:inline-block text-[10px] font-medium px-2 py-0.5 rounded-full bg-emerald-soft text-emerald border border-emerald/20">
+                  v2.0 · Forensik 2026
                 </span>
               </div>
               <p className="text-[11px] text-muted truncate">app by hapis</p>
@@ -186,7 +196,7 @@ export function AuditWorkspace() {
                   ? "3 Auditor Aktif"
                   : configuredCount > 0
                   ? `${configuredCount}/3 Auditor Aktif`
-                  : "Mode Heuristik (Env Belum Diatur)"
+                  : "Mode Stilometri Lokal"
                 : "Mengecek Env..."}
             </button>
 
@@ -401,14 +411,14 @@ export function AuditWorkspace() {
                 </h2>
                 <p className="text-sm text-muted max-w-md mx-auto leading-relaxed">
                   Tekan <strong className="text-ink">Audit Sekarang</strong> untuk
-                  mendapatkan persentase indikasi gaya AI, penandaan{" "}
-                  <span className="font-mono text-xs">[kurung siku]</span>, dan kritik
-                  dari 3 AI auditor berbasis skill humanizer.
+                  menjalankan sanitasi anti-bypasser, stilometri 2026 (
+                  <span className="font-mono text-xs">CV, B, TTR, MTLD, Entropy</span>),
+                  peta segmen, dan 3 AI auditor paralel.
                 </p>
                 {envStatus && configuredCount === 0 && (
                   <p className="text-xs text-[#9A5B0E] bg-amber-soft border border-amber/20 rounded-xl px-4 py-2.5 max-w-md mx-auto">
-                    Env API belum diatur — audit tetap berjalan dengan mesin heuristik
-                    lokal. Atur <span className="font-mono">AI_API_URL</span>,{" "}
+                    Env API belum diatur — audit tetap berjalan dengan mesin sanitasi &amp;
+                    stilometri lokal. Atur <span className="font-mono">AI_API_URL</span>,{" "}
                     <span className="font-mono">AI_API_KEY</span>, dan{" "}
                     <span className="font-mono">AI_MODEL_1..3</span> di Vercel untuk
                     mengaktifkan 3 auditor AI.
@@ -421,7 +431,7 @@ export function AuditWorkspace() {
               <div className="py-20 px-4 text-center space-y-3">
                 <Loader2 className="h-8 w-8 text-emerald animate-spin mx-auto" />
                 <p className="text-sm font-medium text-ink">
-                  Menjalankan pemindai heuristik & 3 AI auditor secara paralel...
+                  Menjalankan sanitasi, stilometri multi-segmen &amp; 3 AI auditor...
                 </p>
                 <p className="text-xs text-muted">
                   Biasanya selesai dalam 5–20 detik tergantung kecepatan model.
@@ -433,13 +443,180 @@ export function AuditWorkspace() {
               <>
                 <ScoreGauge
                   percentage={result.finalAiPercentage}
+                  displayScore={result.displayScore}
+                  maskedLowScore={result.maskedLowScore}
+                  classification={result.classification}
+                  confidenceLevel={result.confidenceLevel}
                   riskLevel={result.riskLevel}
                   riskSummary={result.riskSummary}
                   categoryScores={result.categoryScores}
                   heuristicScore={result.scoringBreakdown.heuristicScore}
                   auditorConsensusScore={result.scoringBreakdown.auditorConsensusScore}
+                  heuristicWeight={result.scoringBreakdown.heuristicWeight}
+                  auditorWeight={result.scoringBreakdown.auditorWeight}
+                  registerAdjustment={result.scoringBreakdown.registerAdjustment}
                   activeAuditorCount={result.scoringBreakdown.activeAuditorCount}
                 />
+
+                {/* Calibration Warnings & Anti-Bypasser Status */}
+                {(result.obfuscation.hasObfuscation || result.warnings.length > 0) && (
+                  <div className="space-y-2">
+                    {result.obfuscation.hasObfuscation && (
+                      <div className="rounded-xl border border-crimson/25 bg-crimson-soft px-3.5 py-2.5 text-xs text-crimson space-y-1">
+                        <div className="flex items-center gap-1.5 font-semibold">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            Deteksi Obfuskasi / Anti-Bypasser (Risiko{" "}
+                            {result.obfuscation.obfuscationRiskScore}%)
+                          </span>
+                        </div>
+                        <p>{result.obfuscation.summary}</p>
+                        {result.obfuscation.samples.length > 0 && (
+                          <p className="font-mono text-[10px] opacity-90">
+                            Sampel: {result.obfuscation.samples.join(" · ")}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {result.warnings.length > 0 && (
+                      <div className="rounded-xl border border-amber/20 bg-amber-soft/70 px-3.5 py-2.5 text-xs text-[#8E530A] space-y-1">
+                        <div className="flex items-center gap-1.5 font-semibold">
+                          <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                          <span>Catatan Kalibrasi &amp; Pengaman False Positive</span>
+                        </div>
+                        <ul className="list-disc pl-4 space-y-0.5 leading-relaxed">
+                          {result.warnings.map((w, i) => (
+                            <li key={i}>{w}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Stylometric Diagnostics */}
+                <div className="pt-4 border-t border-border space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-ink">
+                      Diagnostik Stilometri (Riset 2026)
+                    </h3>
+                    <span className="text-[11px] text-muted">
+                      {result.heuristics.wordCount} kata · {result.heuristics.sentenceCount} kalimat ·{" "}
+                      {result.heuristics.cooccurrenceCategories}/6 kategori aktif
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    <StatTile
+                      label="CV Panjang Kalimat"
+                      value={result.heuristics.cvSentenceLength.toFixed(2)}
+                      hint={
+                        result.heuristics.cvSentenceLength < 0.25
+                          ? "Seragam (ciri AI)"
+                          : result.heuristics.cvSentenceLength < 0.45
+                          ? "Cukup bervariasi"
+                          : "Fluktuatif alami"
+                      }
+                    />
+                    <StatTile
+                      label="Goh–Barabási (B)"
+                      value={result.heuristics.burstinessB.toFixed(2)}
+                      hint={
+                        result.heuristics.burstinessB < -0.65
+                          ? "Periodik / datar"
+                          : "Ritme alami (→0)"
+                      }
+                    />
+                    <StatTile
+                      label="TTR / MTLD"
+                      value={`${result.heuristics.ttr.toFixed(2)} / ${result.heuristics.mtld.toFixed(0)}`}
+                      hint="Keragaman leksikal"
+                    />
+                    <StatTile
+                      label="Shannon Entropy"
+                      value={`${result.heuristics.wordEntropyBits.toFixed(2)} bits`}
+                      hint="Ketidakpastian diksi"
+                    />
+                    <StatTile
+                      label="Content / Function"
+                      value={result.heuristics.contentFunctionRatio.toFixed(2)}
+                      hint="Rasio kelas kata"
+                    />
+                    <StatTile
+                      label={
+                        result.detectedLanguage === "id"
+                          ? "Sinyal ID (peN / namun / kausal)"
+                          : "Em-Dash / Pasif"
+                      }
+                      value={
+                        result.detectedLanguage === "id"
+                          ? `${result.heuristics.peNPrefixCount} / ${result.heuristics.namunPivotCount} / ${result.heuristics.causalStackCount}`
+                          : `${result.heuristics.emDashCount} / ${(result.heuristics.passiveRatio * 100).toFixed(1)}%`
+                      }
+                      hint={
+                        result.detectedLanguage === "id"
+                          ? "Hidayat 2026 & BAHTERASIA"
+                          : "Struktur & tanda pisah"
+                      }
+                    />
+                  </div>
+                </div>
+
+                {/* Sliding Window Segment Map */}
+                {result.segments.length > 0 && (
+                  <div className="pt-4 border-t border-border space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-ink">
+                        Peta Segmen (Sliding Window ~200 kata)
+                      </h3>
+                      <span className="text-[11px] text-muted">
+                        {result.segments.length} segmen
+                      </span>
+                    </div>
+
+                    <div className="space-y-2">
+                      {result.segments.map((seg) => {
+                        const barColor =
+                          seg.score >= 60
+                            ? "bg-crimson"
+                            : seg.score >= 30
+                            ? "bg-amber"
+                            : "bg-emerald";
+                        return (
+                          <div
+                            key={seg.index}
+                            className="rounded-lg border border-border/80 bg-[#F9F8F5] px-3 py-2 space-y-1.5"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                              <span className="font-medium text-ink">
+                                Segmen {seg.index}{" "}
+                                <span className="text-muted font-normal">
+                                  (kata {seg.startWord}–{seg.endWord})
+                                </span>
+                              </span>
+                              <span className="text-muted">
+                                CV {seg.cv.toFixed(2)} · TTR {seg.ttr.toFixed(2)} ·{" "}
+                                <strong className="text-ink">
+                                  {seg.score}% ({seg.label})
+                                </strong>
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full rounded-full bg-[#ECEAE3] overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${barColor}`}
+                                style={{ width: `${Math.max(seg.score > 0 ? 4 : 0, seg.score)}%` }}
+                              />
+                            </div>
+                            <p className="text-[10.5px] text-muted truncate">
+                              “{seg.preview}”
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 <AnnotatedText
                   originalText={text}
@@ -447,6 +624,40 @@ export function AuditWorkspace() {
                 />
 
                 <AuditorCards auditors={result.auditors} />
+
+                {/* False-Positive Defense Protocol */}
+                {(result.riskLevel !== "Rendah" || result.registerUsed === "Akademik") && (
+                  <details className="rounded-xl border border-border bg-[#F9F8F5] px-4 py-3 text-xs text-muted">
+                    <summary className="font-semibold text-ink cursor-pointer">
+                      Protokol Pembelaan Terhadap False Positive (5 Langkah)
+                    </summary>
+                    <ol className="list-decimal pl-5 mt-2 space-y-1 leading-relaxed">
+                      <li>
+                        Jangan menyunting berkas yang sudah dikirim dan{" "}
+                        <strong className="text-ink">jangan memasukkan tulisan asli ke AI humanizer</strong>{" "}
+                        karena berisiko menanamkan sidik jari statistik baru.
+                      </li>
+                      <li>
+                        Periksa apakah skor berada di zona rawan salah deteksi (indikasi{" "}
+                        <code>*%</code> &lt;20%, teks &lt;300 kata, atau hanya menumpuk di
+                        kalimat pembuka/penutup baku).
+                      </li>
+                      <li>
+                        Ekspor <strong className="text-ink">version history</strong> Google Docs
+                        atau <strong className="text-ink">Track Changes</strong> Word yang
+                        merekam sesi penulisan bertahap beserta catatan riset.
+                      </li>
+                      <li>
+                        Susun linimasa penulisan 1 halaman (tanggal topik, referensi utama,
+                        kerangka awal, revisi bahasa &amp; sitasi).
+                      </li>
+                      <li>
+                        Sertakan contoh tulisan sebelumnya dan tawarkan diskusi lisan singkat
+                        untuk memaparkan sumber serta alasan argumen secara langsung.
+                      </li>
+                    </ol>
+                  </details>
+                )}
 
                 <div className="pt-4 border-t border-border space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -514,7 +725,7 @@ export function AuditWorkspace() {
         <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span>
-              <strong className="text-ink font-medium">Humanizer Audit</strong> · app by
+              <strong className="text-ink font-medium">Humanizer Audit v2</strong> · app by
               hapis
             </span>
             <span>·</span>
@@ -528,11 +739,29 @@ export function AuditWorkspace() {
               OnecraftMC
             </a>
           </div>
-          <span>Berdasarkan pola gaya tulis blader/humanizer v5.0.2</span>
+          <span>blader/humanizer v5.0.2 · Stilometri &amp; Anti-Bypasser 2026</span>
         </div>
       </footer>
 
       <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
+    </div>
+  );
+}
+
+function StatTile({
+  label,
+  value,
+  hint,
+}: {
+  label: string;
+  value: string;
+  hint: string;
+}) {
+  return (
+    <div className="rounded-xl border border-border/80 bg-[#F9F8F5] p-2.5 space-y-0.5">
+      <div className="text-[10.5px] text-muted truncate">{label}</div>
+      <div className="text-sm font-bold text-ink font-mono">{value}</div>
+      <div className="text-[10px] text-muted truncate">{hint}</div>
     </div>
   );
 }
