@@ -8,7 +8,7 @@ const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
 
 // 1. Version consistency
 const pkg = JSON.parse(read("package.json"));
-if (pkg.version !== "4.2.0") throw new Error(`Expected package.json 4.2.0, got ${pkg.version}`);
+if (pkg.version !== "4.2.1") throw new Error(`Expected package.json 4.2.1, got ${pkg.version}`);
 
 // 2. Sanitizer: 47 unique confusable pairs (Shill & Nandi 2026)
 const san = read("src/lib/text-sanitizer.ts");
@@ -90,7 +90,7 @@ if (!rt.includes("Math.min(45000") || !rt.includes("AI_DEADLINE_MS")) {
   throw new Error("route.ts missing raised 45s timeout / AI_DEADLINE_MS");
 }
 const lc = read("src/lib/llm-client.ts");
-if (!lc.includes("max_tokens: 1800")) {
+if (!lc.includes("AI_MAX_TOKENS")) {
   throw new Error("llm-client.ts missing max_tokens guard");
 }
 console.log("ALL HUMANIZER AUDIT v4.0 CHECKS PASSED (47 confusables, DNA-GPT, harshaneel/humanize, anti-ai-slop-writing).");

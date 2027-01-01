@@ -9,27 +9,38 @@ function buildChatCompletionsUrl(baseUrl: string): string {
 }
 
 function extractJsonObject(raw: string): Record<string, unknown> | null {
-  const cleaned = raw
-    .trim()
+  const withoutThink = raw
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/<reasoning>[\s\S]*?<\/reasoning>/gi, "")
+    .trim();
+
+  const cleaned = withoutThink
     .replace(/^```json\s*/i, "")
     .replace(/^```\s*/i, "")
     .replace(/\s*```$/i, "")
     .trim();
 
-  try {
-    return JSON.parse(cleaned);
-  } catch {
-    const start = cleaned.indexOf("{");
-    const end = cleaned.lastIndexOf("}");
-    if (start !== -1 && end > start) {
+  const tryParse = (s: string): Record<string, unknown> | null => {
+    try {
+      return JSON.parse(s);
+    } catch {
       try {
-        return JSON.parse(cleaned.slice(start, end + 1));
+        return JSON.parse(s.replace(/,\s*([}\]])/g, "$1"));
       } catch {
         return null;
       }
     }
-    return null;
+  };
+
+  const direct = tryParse(cleaned);
+  if (direct) return direct;
+
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start !== -1 && end > start) {
+    return tryParse(cleaned.slice(start, end + 1));
   }
+  return null;
 }
 
 function normalizeSeverity(val: unknown): Severity {
@@ -92,7 +103,7 @@ export async function callAuditor(
       body: JSON.stringify({
         model: modelId,
         temperature: 0.2,
-        max_tokens: 1800,
+        ...(process.env.AI_MAX_TOKENS ? { max_tokens: Math.max(1024, Number(process.env.AI_MAX_TOKENS) || 4096) } : {}),
         messages: [
           { role: "system", content: config.systemPrompt },
           {
@@ -113,7 +124,8 @@ export async function callAuditor(
     const parsed = extractJsonObject(content);
 
     if (!parsed) {
-      throw new Error("Model did not return valid JSON.");
+      const finishReason = data?.choices?.[0]?.finish_reason || "unknown";
+      throw new Error(`Model did not return valid JSON (finish_reason: ${finishReason}).`);
     }
 
     const rawFindings = Array.isArray(parsed.findings) ? parsed.findings : [];
