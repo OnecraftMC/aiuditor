@@ -8,12 +8,25 @@ interface AuditorCardsProps {
   auditors: AuditorResult[];
 }
 
+function severityLabel(sev: "ringan" | "sedang" | "kuat") {
+  if (sev === "kuat") return "strong";
+  if (sev === "sedang") return "moderate";
+  return "minor";
+}
+
+function confidenceLabel(conf?: string) {
+  if (conf === "tinggi") return "high";
+  if (conf === "sedang") return "medium";
+  if (conf === "rendah") return "low";
+  return conf || "";
+}
+
 export function AuditorCards({ auditors }: AuditorCardsProps) {
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold text-ink">Hasil Evaluasi 3 AI Auditor</h3>
-        <span className="text-xs text-muted">Kritik paralel &amp; deteksi artefak humanizer</span>
+        <h3 className="text-sm font-semibold text-ink">3 AI Auditor Evaluation</h3>
+        <span className="text-xs text-muted">Parallel critique &amp; humanizer artifact detection</span>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-3">
@@ -41,11 +54,11 @@ export function AuditorCards({ auditors }: AuditorCardsProps) {
                     {auditor.modelId}
                   </span>
                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#F1EFEA] text-muted font-medium">
-                    Pola {auditor.focusCategories.join(" & ")}
+                    Categories {auditor.focusCategories.join(" & ")}
                   </span>
                   {auditor.confidence && isOk && (
                     <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-soft text-emerald font-medium capitalize">
-                      {auditor.confidence}
+                      {confidenceLabel(auditor.confidence)}
                     </span>
                   )}
                   {auditor.latencyMs !== undefined && isOk && (
@@ -63,16 +76,16 @@ export function AuditorCards({ auditors }: AuditorCardsProps) {
                 <div className="rounded-lg bg-crimson-soft border border-crimson/20 p-2 text-[11px] text-crimson flex items-start gap-1.5 leading-relaxed">
                   <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
                   <span>
-                    <strong>Indikasi parafraser/humanizer:</strong>{" "}
+                    <strong>Paraphraser / humanizer suspected:</strong>{" "}
                     {auditor.humanizerNote ||
-                      "Ditemukan pola sinonim canggung atau pergeseran register mendadak."}
+                      "Awkward synonym swaps or abrupt register shifts detected."}
                   </span>
                 </div>
               )}
 
               {isOk && auditor.aiScoreEstimate !== null && (
                 <div className="flex items-center justify-between text-xs pt-1 border-t border-border/80">
-                  <span className="text-muted">Estimasi area fokus</span>
+                  <span className="text-muted">Focus-area estimate</span>
                   <span className="font-semibold text-ink">
                     {auditor.aiScoreEstimate}%
                   </span>
@@ -99,7 +112,7 @@ export function AuditorCards({ auditors }: AuditorCardsProps) {
                               : "bg-emerald-soft text-emerald"
                           }`}
                         >
-                          {f.severity}
+                          {severityLabel(f.severity)}
                         </span>
                       </div>
                       <p className="text-muted line-clamp-2">{f.issue}</p>
@@ -107,7 +120,7 @@ export function AuditorCards({ auditors }: AuditorCardsProps) {
                   ))}
                   {auditor.findings.length > 4 && (
                     <li className="text-[11px] text-muted">
-                      +{auditor.findings.length - 4} temuan lainnya ditandai di teks atas.
+                      +{auditor.findings.length - 4} more findings highlighted in the annotated text above.
                     </li>
                   )}
                 </ul>

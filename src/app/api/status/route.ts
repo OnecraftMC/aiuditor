@@ -18,13 +18,14 @@ export async function GET() {
     id: meta.id,
     roleName: meta.roleName,
     configured: apiConfigured && Boolean(models[idx]),
-    modelLabel: models[idx] || "Belum diatur",
+    modelLabel: models[idx] || "Not configured",
   }));
 
   const payload: EnvStatus = {
     apiConfigured,
     auditors,
     configuredCount: auditors.filter((a) => a.configured).length,
+    decisionConfigured: Boolean(process.env.NVIDIA_API_KEY?.trim()),
   };
 
   return NextResponse.json(payload);

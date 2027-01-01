@@ -13,45 +13,45 @@ export interface ProgressStepState {
 export const INITIAL_PROGRESS_STEPS: ProgressStepState[] = [
   {
     id: "sanitize",
-    label: "Memeriksa teks Anda",
+    label: "Scanning & sanitizing input text",
     status: "pending",
-    detail: "Sanitasi Unicode, karakter zero-width & homoglyph",
+    detail: "Unicode normalization, zero-width space & homoglyph detection",
   },
   {
     id: "heuristics",
-    label: "Mendeteksi pola AI dalam teks Anda",
+    label: "Analyzing stylometric & AI patterns",
     status: "pending",
-    detail: "Stilometri (CV, Goh–Barabási, MTLD, entropi & sliding window)",
+    detail: "Burstiness (CV, Goh–Barabási), MTLD, deep syntax & 6-sentence windowing",
   },
   {
     id: "auditors",
-    label: "Meminta 3 model AI untuk mengaudit",
+    label: "Running 3 parallel AI auditors",
     status: "pending",
-    detail: "Analisis paralel: Structural Skeptic, Rhetoric Analyst & Voice Coach",
+    detail: "Structural Skeptic, Rhetoric Analyst & Voice Coach",
   },
   {
     id: "scoring",
-    label: "Menghitung skor akhir & klasifikasi",
+    label: "Calculating final score & classification",
     status: "pending",
-    detail: "Mengagregasi konsensus auditor & bobot adaptif",
+    detail: "Aggregating auditor consensus with adaptive length weighting",
   },
   {
     id: "rewrite",
-    label: "Menyusun versi perbaikan human-centric",
+    label: "Drafting human-centric surgical rewrite",
     status: "pending",
-    detail: "Synthesizer menggabungkan seluruh temuan 3 auditor",
+    detail: "Synthesizer integrates findings from all 3 auditors",
   },
   {
     id: "rewrite_check",
-    label: "Menguji versi perbaikan terhadap detektor stilometri",
+    label: "Testing rewrite against stylometry detector",
     status: "pending",
-    detail: "Cek skor mode agresif, keutuhan sitasi/angka & revisi iterasi #2 bila perlu",
+    detail: "Checks citations, numbers, punctuation tells & optional iteration #2",
   },
   {
     id: "reaudit",
-    label: "Mengaudit ulang versi perbaikan dengan 3 model AI",
+    label: "Re-auditing final rewrite with AI auditors",
     status: "pending",
-    detail: "Verifikasi akhir apakah teks perbaikan benar-benar bersih",
+    detail: "Final verification that the revised prose reads cleanly",
   },
 ];
 
@@ -68,6 +68,13 @@ export function ProgressTracker({
   elapsedSec,
   sensitivity,
 }: ProgressTrackerProps) {
+  const modeLabel =
+    sensitivity === "ekstra_aman"
+      ? "Extra Safe"
+      : sensitivity === "standar"
+      ? "Balanced"
+      : "Aggressive";
+
   return (
     <div className="rounded-2xl border border-emerald/25 bg-surface p-5 space-y-4 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -75,11 +82,11 @@ export function ProgressTracker({
           <Loader2 className="h-4.5 w-4.5 text-emerald animate-spin shrink-0" />
           <div>
             <h2 className="text-sm font-semibold text-ink">
-              Proses Audit & Verifikasi Berlangsung
+              Audit &amp; Verification in Progress
             </h2>
             <p className="text-[11px] text-muted">
-              Progress real-time dari server · Mode{" "}
-              <span className="font-medium text-ink">{sensitivity === "ekstra_aman" ? "Ekstra Aman" : sensitivity === "standar" ? "Standar" : "Agresif"}</span>
+              Real-time server progress · Mode{" "}
+              <span className="font-medium text-ink">{modeLabel}</span>
             </p>
           </div>
         </div>

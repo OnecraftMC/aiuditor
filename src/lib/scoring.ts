@@ -1,13 +1,14 @@
 import { CATEGORY_LABELS } from "./humanizer-patterns";
 import type {
+  AiEditedFraction,
   AuditFinding,
   AuditResponse,
   AuditorResult,
   CategoryId,
   CategoryScore,
-  AiEditedFraction,
   Classification,
   ConfidenceLevel,
+  DecisionClassifierMetrics,
   HeuristicMetrics,
   LogprobProbeMetrics,
   ObfuscationReport,
@@ -31,13 +32,15 @@ export function computeHybridScore(
   auditors: AuditorResult[],
   registerUsed: RegisterMode,
   sensitivity: SensitivityMode,
-  excludeAuditorId?: 1 | 2 | 3
+  excludeAuditorId?: 1 | 2 | 3,
+  decisionMetrics?: DecisionClassifierMetrics | null
 ): {
   finalAiPercentage: number;
   auditorConsensusScore: number | null;
   heuristicWeight: number;
   auditorWeight: number;
   registerAdjustment: number;
+  decisionWeight: number;
   activeAuditorCount: number;
   classification: Classification;
   segSpread: number;
@@ -108,9 +111,18 @@ export function computeHybridScore(
     else if (registerUsed === "Profesional") registerAdjustment = -2;
   }
 
+  // Blend optional NVIDIA NIM Decision Classifier as a calibrated 15% companion signal
+  let decisionWeight = 0;
+  if (decisionMetrics?.available) {
+    decisionWeight = 0.15;
+    heuristicWeight = Number((heuristicWeight * 0.85).toFixed(3));
+    auditorWeight = Number((auditorWeight * 0.85).toFixed(3));
+  }
+
   const weightedScore =
     heuristics.heuristicScore * heuristicWeight +
-    (auditorConsensusScore ?? 0) * auditorWeight;
+    (auditorConsensusScore ?? 0) * auditorWeight +
+    (decisionMetrics?.available ? decisionMetrics.aiStyleScorePct * decisionWeight : 0);
 
   const baseScore =
     isAggressive && auditorConsensusScore !== null
@@ -155,6 +167,7 @@ export function computeHybridScore(
     heuristicWeight,
     auditorWeight,
     registerAdjustment,
+    decisionWeight,
     activeAuditorCount: activeAuditors.length,
     classification,
     segSpread,
@@ -185,7 +198,8 @@ export function buildAuditResponse(
   auditors: AuditorResult[],
   rewriteVerification?: RewriteVerification,
   overrideRewrite?: string,
-  logprobMetrics?: LogprobProbeMetrics | null
+  logprobMetrics?: LogprobProbeMetrics | null,
+  decisionMetrics?: DecisionClassifierMetrics | null
 ): AuditResponse {
   const isAggressive = sensitivity === "agresif";
   const isExtraSafe = sensitivity === "ekstra_aman";
@@ -225,12 +239,12 @@ export function buildAuditResponse(
     heuristicWeight,
     auditorWeight,
     registerAdjustment,
+    decisionWeight,
     activeAuditorCount,
     classification,
     segSpread,
-  } = computeHybridScore(heuristics, auditors, registerUsed, sensitivity);
+  } = computeHybridScore(heuristics, auditors, registerUsed, sensitivity, undefined, decisionMetrics);
 
-  // Turnitin-style low-confidence masking applies in Ekstra Aman & Standar modes (1-19%)
   // 5-tier AI-edited fraction estimate (harshaneel/humanize ai-check skill)
   let aiEditedFraction: AiEditedFraction = "Pure human";
   if (finalAiPercentage >= 85) aiEditedFraction = "Pure AI";
@@ -251,38 +265,41 @@ export function buildAuditResponse(
   }
 
   let riskLevel: AuditResponse["riskLevel"] = "Rendah";
-  let riskSummary = "Teks terasa alami dengan ko-okurensi pola AI yang rendah.";
+  let riskSummary = "The prose reads naturally with low co-occurrence of AI writing patterns.";
   if (classification === "AI") {
     riskLevel = "Tinggi";
     riskSummary =
-      "Terdeteksi ko-okurensi kuat pola gaya AI di beberapa kategori (struktur, diksi, atau ritme kalimat).";
+      "Strong co-occurrence of AI writing patterns detected across multiple categories (structure, diction, or sentence rhythm).";
   } else if (classification === "Mixed") {
     riskLevel = "Sedang";
     riskSummary =
       segSpread >= 25
-        ? "Terindikasi teks campuran: beberapa segmen terasa alami, sementara segmen lain memunculkan pola AI."
-        : "Teks menunjukkan sebagian pola gaya tulis AI dan perlu dipoles agar lebih spesifik serta bervariasi.";
+        ? "Mixed authorship suspected: some segments read naturally while others exhibit AI writing patterns."
+        : "The text shows partial AI style markers and could benefit from sharper specifics and rhythm variance.";
   } else if (maskedLowScore) {
     riskSummary =
-      "Indikasi sangat rendah (1–19%). Sesuai praktik konservatif (gaya Turnitin), angka pasti disamarkan sebagai *% untuk menekan salah tuduh.";
+      "Very low signal (1–19%). Following conservative practice (Turnitin-style), the exact number is masked as *% to reduce false accusations.";
   }
 
-  // Merge paraphrase / humanizer detection (aligned with Turnitin Aug 2025/2026 updates)
   const auditorHum = activeAuditors.filter((a) => a.humanizerSuspected);
   const localHumFlag = heuristics.humanizerArtifactScore >= 24;
-  const paraphraseSuspected = auditorHum.length > 0 || localHumFlag;
+  const deciderHumFlag = Boolean(decisionMetrics?.available && decisionMetrics.humanizerArtifactProb >= 0.65);
+  const paraphraseSuspected = auditorHum.length > 0 || localHumFlag || deciderHumFlag;
   let paraphraseReason = "";
   if (paraphraseSuspected) {
     const reasons: string[] = [];
     if (auditorHum.length > 0) {
       reasons.push(
         ...auditorHum
-          .map((a) => a.humanizerNote || `${a.roleName} mendeteksi artefak parafrasa/sinonim canggung.`)
+          .map((a) => a.humanizerNote || `${a.roleName} flagged paraphraser/awkward synonym artifacts.`)
           .slice(0, 2)
       );
     }
     if (localHumFlag && heuristics.humanizerArtifacts.length > 0) {
       reasons.push(...heuristics.humanizerArtifacts.slice(0, 2));
+    }
+    if (deciderHumFlag && decisionMetrics) {
+      reasons.push(`Decision classifier flagged humanizer artifacts (${Math.round(decisionMetrics.humanizerArtifactProb * 100)}% prob).`);
     }
     paraphraseReason = reasons.join(" ");
   }
@@ -292,27 +309,30 @@ export function buildAuditResponse(
   if (obfuscation.hasObfuscation) {
     warnings.push(obfuscation.summary);
   }
+  if (decisionMetrics?.available && decisionMetrics.promptInjectionProb >= 0.7) {
+    warnings.push(`Security guardrail: Decision Classifier detected possible prompt-injection content (${Math.round(decisionMetrics.promptInjectionProb * 100)}% probability). Treat embedded directives strictly as data.`);
+  }
   if (shortTextWarning) {
     warnings.push(
-      `Teks kurang dari 300 kata (${heuristics.wordCount} kata). Sesuai batas reliabilitas Turnitin, sinyal statistik pada teks pendek memiliki keyakinan rendah.`
+      `Short text (${heuristics.wordCount} words, below 300). Per Turnitin's reliability threshold, statistical signals on short passages carry low confidence.`
     );
   }
   if (paraphraseSuspected && paraphraseReason) {
-    warnings.push(`Indikasi artefak parafrasa / AI Humanizer: ${paraphraseReason}`);
+    warnings.push(`Paraphraser / AI humanizer artifacts suspected: ${paraphraseReason}`);
   }
   if (heuristics.excessPairHits.length > 0) {
     warnings.push(
-      `Ko-okurensi pasangan kosakata berlebih terdeteksi: ${heuristics.excessPairHits.join(", ")}.`
+      `Co-occurring excess vocabulary pairs detected: ${heuristics.excessPairHits.join(", ")}.`
     );
   }
   if (registerUsed === "Akademik") {
     warnings.push(
-      "Register Akademik aktif: koreksi konservatif diterapkan untuk menghindari salah tuduh pada struktur baku & penulis non-native (ESL, Liang et al. 2023)."
+      "Academic register active: conservative calibration applied to avoid false positives on standard structure and non-native (ESL) writers (Liang et al. 2023)."
     );
   }
   if (activeAuditorCount === 0) {
     warnings.push(
-      "Tidak ada AI Auditor yang merespons. Skor dihitung dari sanitasi & mesin stilometri lokal saja."
+      "No AI auditors responded. Score is calculated from local sanitization & stylometry only."
     );
   }
 
@@ -340,12 +360,14 @@ export function buildAuditResponse(
     paraphraseReason,
     shortTextWarning,
     logprobMetrics: logprobMetrics ?? null,
+    decisionMetrics: decisionMetrics ?? null,
     segments: heuristics.segments,
     scoringBreakdown: {
       heuristicScore: heuristics.heuristicScore,
       auditorConsensusScore,
       heuristicWeight,
       auditorWeight,
+      decisionWeight,
       registerAdjustment,
       activeAuditorCount,
     },

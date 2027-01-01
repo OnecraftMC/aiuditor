@@ -275,7 +275,7 @@ function detectHumanizerArtifacts(
   if (spaceBeforePunct >= 2 || missingSpaceAfterPeriod >= 2) {
     score += 22;
     artifacts.push(
-      `Anomali spasi tanda baca (${spaceBeforePunct + missingSpaceAfterPeriod} temuan — gejala injector/bypasser).`
+      `Punctuation spacing anomalies (${spaceBeforePunct + missingSpaceAfterPeriod} hits — bypasser/injector artifact).`
     );
   }
 
@@ -286,7 +286,7 @@ function detectHumanizerArtifacts(
     if (shortRatio >= 0.55 && sentenceLengths.every((l) => l <= 18)) {
       score += 24;
       artifacts.push(
-        `Pemecahan kalimat terlalu pendek secara monoton (${Math.round(shortRatio * 100)}% kalimat ≤8 kata).`
+        `Monotonous choppy sentence splitting (${Math.round(shortRatio * 100)}% of sentences ≤8 words).`
       );
     }
   }
@@ -295,13 +295,13 @@ function detectHumanizerArtifacts(
   const lowercaseStarts = sentences.filter((s, idx) => idx > 0 && /^[a-z]/.test(s)).length;
   if (lowercaseStarts >= 2) {
     score += 18;
-    artifacts.push(`${lowercaseStarts} kalimat diawali huruf kecil setelah titik.`);
+    artifacts.push(`${lowercaseStarts} sentences start with a lowercase letter after a period.`);
   }
 
   // 4. Placeholder / garbled artifacts documented by DAMAGE 2025
   if (/\(\?{3,}\)/.test(rawText)) {
     score += 35;
-    artifacts.push("Terdapat artefak tanda tanya beruntun '(???)' khas humanizer rusak.");
+    artifacts.push("Contains garbled '(???)' artifact typical of broken humanizer tools.");
   }
 
   // 5. Sudden readability drop across paragraphs (register shift artifact)
@@ -319,7 +319,7 @@ function detectHumanizerArtifacts(
     if (spread >= 42) {
       score += 20;
       artifacts.push(
-        `Lompatan keterbacaan tajam antar paragraf (rentang FRE ${spread.toFixed(0)} poin — indikasi parafrasa tidak konsisten).`
+        `Sharp readability jump across paragraphs (${spread.toFixed(0)}-point FRE spread — inconsistent paraphrasing signal).`
       );
     }
   }
@@ -413,7 +413,7 @@ function computeSegmentScores(proseText: string, sensitivity: SensitivityMode): 
         hitCount: res.hitCount,
         label,
         preview: chunkWords.slice(0, 12).join(" ") + (chunkWords.length > 12 ? "…" : ""),
-        sentenceRange: `Kalimat ${sStart + 1}–${sEnd}`,
+        sentenceRange: `Sentences ${sStart + 1}–${sEnd}`,
       });
 
       if (sEnd >= sentences.length) break;
@@ -441,7 +441,7 @@ function computeSegmentScores(proseText: string, sensitivity: SensitivityMode): 
         hitCount: res.hitCount,
         label,
         preview: rawWords.slice(0, 14).join(" ") + (totalWords > 14 ? "…" : ""),
-        sentenceRange: `Kalimat 1–${Math.max(1, sentences.length)}`,
+        sentenceRange: `Sentences 1–${Math.max(1, sentences.length)}`,
       },
     ];
   }

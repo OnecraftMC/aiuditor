@@ -95,6 +95,26 @@ export interface SegmentScore {
   sentenceRange?: string; // e.g. "Kalimat 1–7" (Turnitin-style overlapping windows)
 }
 
+export interface DecisionLocatedSpan {
+  start: number;
+  end: number;
+  text: string;
+  score: number;
+}
+
+export interface DecisionClassifierMetrics {
+  available: boolean;
+  modelId: string;
+  promptInjectionProb: number; // 0-1
+  humanizerArtifactProb: number; // 0-1
+  neutralityScore: number; // 0-3
+  aiStyleLevel: number; // 0-4
+  aiStyleScorePct: number; // 0-100
+  confidence: number; // 0-1
+  locatedSpans: DecisionLocatedSpan[];
+  note: string;
+}
+
 export interface LogprobProbeMetrics {
   available: boolean;
   mode: "dna_gpt_blackbox";
@@ -213,12 +233,14 @@ export interface AuditResponse {
   paraphraseReason: string;
   shortTextWarning: boolean;
   logprobMetrics?: LogprobProbeMetrics | null;
+  decisionMetrics?: DecisionClassifierMetrics | null;
   segments: SegmentScore[];
   scoringBreakdown: {
     heuristicScore: number;
     auditorConsensusScore: number | null;
     heuristicWeight: number;
     auditorWeight: number;
+    decisionWeight?: number;
     registerAdjustment: number;
     activeAuditorCount: number;
   };
@@ -241,6 +263,7 @@ export interface EnvStatus {
     modelLabel: string;
   }>;
   configuredCount: number;
+  decisionConfigured?: boolean;
 }
 
 export type AuditProgressStepId =

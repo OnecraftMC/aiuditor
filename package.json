@@ -1,6 +1,6 @@
 {
   "name": "humanizer-audit",
-  "version": "4.0.0",
+  "version": "4.2.0",
   "private": true,
   "description": "AI writing detector & 3-auditor critique studio powered by blader/humanizer v5.0.2 — app by hapis (https://github.com/OnecraftMC)",
   "scripts": {

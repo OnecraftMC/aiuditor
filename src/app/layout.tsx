@@ -15,9 +15,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Humanizer Audit — Detektor Pola AI & 3 AI Auditor (app by hapis)",
+  title: "Humanizer Audit — AI Writing Detector & 3-Auditor Studio",
   description:
-    "Website untuk mendeteksi persentase indikasi gaya tulisan AI dengan 3 AI Auditor berbasis skill blader/humanizer v5.0.2.",
+    "Detect AI-generated writing patterns, paraphrase artifacts, and hidden Unicode obfuscation using a 4-layer hybrid architecture powered by 3 AI auditors.",
   icons: {
     icon: "/logo.png",
   },
@@ -29,7 +29,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="id" className={`${inter.variable} ${jetbrainsMono.variable}`}>
+    <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable}`}>
       <body className="font-sans antialiased">{children}</body>
     </html>
   );

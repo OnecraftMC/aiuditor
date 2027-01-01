@@ -20,10 +20,9 @@ function buildNgrams(tokens: string[], n: number): Set<string> {
 
 /**
  * Black-Box DNA-GPT Divergent N-Gram Probe (Yang et al., 2023, arXiv:2305.17359v2).
- * Fixes the v3.0 flaw where continuation logprobs only measured model output itself:
- * instead, splits the user's actual text at ratio gamma = 0.5 into prefix X and real
+ * Splits the user's actual text at ratio gamma = 0.5 into prefix X and real
  * continuation Y_0, regenerates continuation Y_1 from X via the API model, and computes
- * actual 3-gram & 4-gram overlap against Y_0 (plus optional logprobs when returned).
+ * weighted 3-gram & 4-gram overlap against Y_0.
  */
 export async function probeLogprobs(
   apiUrl: string,
@@ -35,7 +34,6 @@ export async function probeLogprobs(
   if (!apiUrl || !apiKey || !modelId) return null;
 
   const words = text.trim().split(/\s+/).filter(Boolean);
-  // Need enough words for a meaningful split (gamma = 0.5)
   if (words.length < 60) return null;
 
   const splitIdx = Math.floor(words.length * 0.5);
@@ -80,7 +78,6 @@ export async function probeLogprobs(
     const genTokens = tokenizeSimple(generatedText);
     if (genTokens.length < 15) return null;
 
-    // Weighted divergent n-gram overlap (n=3 and n=4, aligned with DNA-GPT f(n)=n*log(n))
     const actual3 = buildNgrams(actualTokens, 3);
     const gen3 = buildNgrams(genTokens, 3);
     let matches3 = 0;
@@ -109,7 +106,7 @@ export async function probeLogprobs(
       matchedNgrams: matches3 + matches4,
       overlap3Pct: Math.round(overlap3 * 100),
       overlap4Pct: Math.round(overlap4 * 100),
-      note: "DNA-GPT black-box: mengukur irisan 3-gram & 4-gram antara lanjutan teks asli pengguna dan regenerasi model dari separuh awal teks.",
+      note: "DNA-GPT black-box: measures 3-gram & 4-gram overlap between the user's actual continuation and the model's regeneration from the first half of the text.",
     };
   } catch {
     return null;

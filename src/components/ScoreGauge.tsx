@@ -62,8 +62,22 @@ export function ScoreGauge({
     classification === "AI"
       ? "AI-Dominant"
       : classification === "Mixed"
-      ? "Mixed / Campuran"
+      ? "Mixed Authorship"
       : "Human-Like";
+
+  const confLabel =
+    confidenceLevel === "Tinggi"
+      ? "High"
+      : confidenceLevel === "Sedang"
+      ? "Medium"
+      : "Low";
+
+  const riskText =
+    riskLevel === "Tinggi"
+      ? "high"
+      : riskLevel === "Sedang"
+      ? "moderate"
+      : "low";
 
   const confBadgeClasses =
     confidenceLevel === "Tinggi"
@@ -112,7 +126,7 @@ export function ScoreGauge({
 
         <div className="space-y-1.5 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-lg font-semibold text-ink">Indikasi Gaya AI</h2>
+            <h2 className="text-lg font-semibold text-ink">AI Style Indication</h2>
             <span
               className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${badgeClasses}`}
             >
@@ -121,27 +135,27 @@ export function ScoreGauge({
             <span
               className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border ${confBadgeClasses}`}
             >
-              Keyakinan: {confidenceLevel}
+              Confidence: {confLabel}
             </span>
           </div>
           <p className="text-sm text-muted leading-relaxed">{riskSummary}</p>
           <div className="flex flex-wrap gap-x-4 gap-y-1 pt-1 text-xs text-muted">
             <span>
-              Stilometri &amp; heuristik ({Math.round(heuristicWeight * 100)}%):{" "}
+              Stylometry &amp; heuristics ({Math.round(heuristicWeight * 100)}%):{" "}
               <strong className="text-ink font-medium">{heuristicScore}%</strong>
             </span>
             <span>
-              Auditor ({activeAuditorCount}/3
+              Auditors ({activeAuditorCount}/3
               {auditorWeight > 0 ? `, ${Math.round(auditorWeight * 100)}%` : ""}):{" "}
               <strong className="text-ink font-medium">
                 {auditorConsensusScore !== null
                   ? `${auditorConsensusScore}%`
-                  : "Mode lokal"}
+                  : "Local mode"}
               </strong>
             </span>
             {registerAdjustment !== 0 && (
               <span>
-                Koreksi register:{" "}
+                Register adjustment:{" "}
                 <strong className="text-ink font-medium">
                   {registerAdjustment > 0
                     ? `+${registerAdjustment}`
@@ -156,10 +170,10 @@ export function ScoreGauge({
       <div>
         <div className="flex items-center justify-between mb-3">
           <h3 className="text-sm font-semibold text-ink">
-            Analisis Pola Humanizer (A–F)
+            Humanizer Pattern Breakdown (A–F)
           </h3>
           <span className="text-xs text-muted">
-            26 pola · risiko {riskLevel.toLowerCase()}
+            26 patterns · {riskText} risk
           </span>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
@@ -181,7 +195,7 @@ export function ScoreGauge({
               <div key={cat.category} className="space-y-1">
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="text-ink font-medium truncate">
-                    Pola {cat.category}: {cat.label}
+                    Category {cat.category}: {cat.label}
                   </span>
                   <span className={`font-semibold shrink-0 ${textColor}`}>
                     {cat.score}%

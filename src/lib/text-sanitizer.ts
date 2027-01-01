@@ -6,56 +6,56 @@ import type { ObfuscationReport } from "./types";
 // on 4 of 9 detectors while this curated set recovers homoglyph detection to 86-104% safely.
 export const HOMOGLYPH_MAP: Record<string, string> = {
   // Cyrillic lowercase (16 pairs)
-  "\u0430": "a", // а
-  "\u0435": "e", // е
-  "\u043E": "o", // о
-  "\u0440": "p", // р
-  "\u0441": "c", // с
-  "\u0443": "y", // у
-  "\u0445": "x", // х
-  "\u0455": "s", // ѕ
-  "\u0456": "i", // і
-  "\u0458": "j", // ј
-  "\u04BB": "h", // һ
-  "\u04CF": "l", // ӏ
-  "\u0454": "e", // є
-  "\u0475": "v", // ѵ
-  "\u04AE": "Y", // Ү
-  "\u04AF": "y", // ү
+  "\u0430": "a",
+  "\u0435": "e",
+  "\u043E": "o",
+  "\u0440": "p",
+  "\u0441": "c",
+  "\u0443": "y",
+  "\u0445": "x",
+  "\u0455": "s",
+  "\u0456": "i",
+  "\u0458": "j",
+  "\u04BB": "h",
+  "\u04CF": "l",
+  "\u0454": "e",
+  "\u0475": "v",
+  "\u04AE": "Y",
+  "\u04AF": "y",
   // Cyrillic uppercase (12 pairs)
-  "\u0410": "A", // А
-  "\u0412": "B", // В
-  "\u0415": "E", // Е
-  "\u041A": "K", // К
-  "\u041C": "M", // М
-  "\u041D": "H", // Н
-  "\u041E": "O", // О
-  "\u0420": "P", // Р
-  "\u0421": "C", // С
-  "\u0422": "T", // Т
-  "\u0425": "X", // Х
-  "\u0406": "I", // І
+  "\u0410": "A",
+  "\u0412": "B",
+  "\u0415": "E",
+  "\u041A": "K",
+  "\u041C": "M",
+  "\u041D": "H",
+  "\u041E": "O",
+  "\u0420": "P",
+  "\u0421": "C",
+  "\u0422": "T",
+  "\u0425": "X",
+  "\u0406": "I",
   // Greek uppercase & lowercase (15 pairs)
-  "\u0391": "A", // Α
-  "\u0392": "B", // Β
-  "\u0395": "E", // Ε
-  "\u0396": "Z", // Ζ
-  "\u0397": "H", // Η
-  "\u0399": "I", // Ι
-  "\u039A": "K", // Κ
-  "\u039C": "M", // Μ
-  "\u039D": "N", // Ν
-  "\u039F": "O", // Ο
-  "\u03A1": "P", // Ρ
-  "\u03A4": "T", // Τ
-  "\u03A5": "Y", // Υ
-  "\u03A7": "X", // Χ
-  "\u03BF": "o", // ο
+  "\u0391": "A",
+  "\u0392": "B",
+  "\u0395": "E",
+  "\u0396": "Z",
+  "\u0397": "H",
+  "\u0399": "I",
+  "\u039A": "K",
+  "\u039C": "M",
+  "\u039D": "N",
+  "\u039F": "O",
+  "\u03A1": "P",
+  "\u03A4": "T",
+  "\u03A5": "Y",
+  "\u03A7": "X",
+  "\u03BF": "o",
   // Additional high-frequency confusables (4 pairs => total 47 pairs)
-  "\u03B1": "a", // α
-  "\u03B5": "e", // ε
-  "\u03BD": "v", // ν
-  "\u0405": "S", // Ѕ
+  "\u03B1": "a",
+  "\u03B5": "e",
+  "\u03BD": "v",
+  "\u0405": "S",
 };
 
 const ZERO_WIDTH_REGEX = /[\u200B-\u200D\u2060\uFEFF]/g;
@@ -97,16 +97,16 @@ export function sanitizeText(rawText: string): SanitizationResult {
   }
 
   if (zeroWidthMatches.length > 0 && sampleSet.size < 8) {
-    sampleSet.add(`${zeroWidthMatches.length} karakter zero-width (U+200B/FEFF/dll.)`);
+    sampleSet.add(`${zeroWidthMatches.length} zero-width characters (U+200B/FEFF/etc.)`);
   }
   if (bidiMatches.length > 0 && sampleSet.size < 8) {
-    sampleSet.add(`${bidiMatches.length} karakter kontrol arah teks (bidi)`);
+    sampleSet.add(`${bidiMatches.length} bidirectional control characters`);
   }
   if (softHyphenMatches.length > 0 && sampleSet.size < 8) {
-    sampleSet.add(`${softHyphenMatches.length} soft hyphen (U+00AD)`);
+    sampleSet.add(`${softHyphenMatches.length} soft hyphens (U+00AD)`);
   }
   if (exoticSpaceMatches.length >= 3 && sampleSet.size < 8) {
-    sampleSet.add(`${exoticSpaceMatches.length} spasi Unicode non-standar`);
+    sampleSet.add(`${exoticSpaceMatches.length} non-standard Unicode spaces`);
   }
 
   const cleanText = normalized
@@ -136,15 +136,15 @@ export function sanitizeText(rawText: string): SanitizationResult {
     softHyphenMatches.length > 0 ||
     exoticSpaceMatches.length >= 3;
 
-  let summary = "Tidak ditemukan karakter tersembunyi atau obfuskasi homoglyph Unicode.";
+  let summary = "No hidden characters or Unicode homoglyph obfuscation detected.";
   if (hasObfuscation) {
     const parts: string[] = [];
-    if (zeroWidthMatches.length > 0) parts.push(`${zeroWidthMatches.length} zero-width space`);
-    if (homoglyphCount > 0) parts.push(`${homoglyphCount} huruf homoglyph`);
-    if (bidiMatches.length > 0) parts.push(`${bidiMatches.length} kontrol bidi`);
-    if (softHyphenMatches.length > 0) parts.push(`${softHyphenMatches.length} soft hyphen`);
-    if (exoticSpaceMatches.length >= 3) parts.push(`${exoticSpaceMatches.length} spasi Unicode`);
-    summary = `Terdeteksi potensi obfuskasi/bypasser (${parts.join(", ")}). Teks telah dinormalisasi (tabel kurasi 47 pasangan + NFKC) sebelum dianalisis, tanpa otomatis menaikkan skor AI.`;
+    if (zeroWidthMatches.length > 0) parts.push(`${zeroWidthMatches.length} zero-width spaces`);
+    if (homoglyphCount > 0) parts.push(`${homoglyphCount} homoglyph letters`);
+    if (bidiMatches.length > 0) parts.push(`${bidiMatches.length} bidi controls`);
+    if (softHyphenMatches.length > 0) parts.push(`${softHyphenMatches.length} soft hyphens`);
+    if (exoticSpaceMatches.length >= 3) parts.push(`${exoticSpaceMatches.length} Unicode spaces`);
+    summary = `Potential obfuscation/bypasser detected (${parts.join(", ")}). Text was normalized (47-pair curated confusables + NFKC) prior to analysis without inflating the AI score.`;
   }
 
   return {

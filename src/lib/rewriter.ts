@@ -234,43 +234,43 @@ export function buildManualEditTips(
 
   if (factCheck.missingFacts.length > 0) {
     tips.push(
-      `Kembalikan fakta/sitasi yang hilang persis seperti teks asli: ${factCheck.missingFacts.join(", ")}.`
+      `Restore missing citations/numbers verbatim from the original: ${factCheck.missingFacts.join(", ")}.`
     );
   }
   if (metrics.humanizerArtifactScore >= 24 && metrics.humanizerArtifacts.length > 0) {
     tips.push(
-      `Perbaiki artefak parafrasa lokal (skor ${metrics.humanizerArtifactScore}/100): ${metrics.humanizerArtifacts[0]}`
+      `Fix local paraphraser artifact (score ${metrics.humanizerArtifactScore}/100): ${metrics.humanizerArtifacts[0]}`
     );
   }
   if (metrics.excessPairHits.length > 0) {
     tips.push(
-      `Pisahkan atau ganti pasangan kosakata berlebih LLM: ${metrics.excessPairHits.join(", ")}.`
+      `Break up co-occurring excess AI vocabulary pairs: ${metrics.excessPairHits.join(", ")}.`
     );
   }
   if (metrics.clicheHits.length > 0) {
     const unique = Array.from(new Set(metrics.clicheHits.map((c) => c.phrase))).slice(0, 5);
     tips.push(
-      `Ganti frasa generik ini dengan kata kerja aktif atau fakta spesifik: "${unique.join('", "')}".`
+      `Replace these generic phrases with concrete verbs or specifics: "${unique.join('", "')}".`
     );
   }
   if (metrics.sentenceCount >= 3 && metrics.cvSentenceLength < 0.42) {
     tips.push(
-      `Variasi panjang kalimat masih rata (CV ${metrics.cvSentenceLength.toFixed(2)}). Selipkan 1–2 kalimat pendek tegas (3–7 kata) di dekat kalimat panjang (18–26 kata).`
+      `Sentence length is too uniform (CV ${metrics.cvSentenceLength.toFixed(2)}). Insert 1–2 punchy short sentences (3–7 words) beside longer ones (18–26 words).`
     );
   }
   if (metrics.consecutiveUniformRuns > 0) {
     tips.push(
-      `Terdapat ${metrics.consecutiveUniformRuns} deret 3 kalimat berurutan yang panjangnya hampir sama (selisih ≤5 kata). Sisipkan 1 kalimat ≤6 kata (Lever 2).`
+      `Found ${metrics.consecutiveUniformRuns} run(s) of 3 consecutive sentences within 5 words of each other. Break one into ≤6 words (Lever 2).`
     );
   }
   if (metrics.semicolonCount >= 2 || metrics.midColonCount >= 2) {
     tips.push(
-      `Kurangi titik koma (${metrics.semicolonCount}x) dan titik dua tengah kalimat (${metrics.midColonCount}x) — ganti dengan titik (Lever 8).`
+      `Reduce semicolons (${metrics.semicolonCount}x) and mid-sentence colons (${metrics.midColonCount}x) — replace with periods (Lever 8).`
     );
   }
   if (metrics.paragraphCv > 0 && metrics.paragraphCv < 0.18) {
     tips.push(
-      `Panjang paragraf terlalu seragam (CV paragraf ${metrics.paragraphCv.toFixed(2)}). Pecah satu paragraf menjadi poin fokus singkat atau gabungkan ide yang saling bergantung.`
+      `Paragraph lengths are too uniform (paragraph CV ${metrics.paragraphCv.toFixed(2)}). Split one paragraph or combine dependent points for natural asymmetry.`
     );
   }
   if (metrics.peNPrefixCount >= 2) {
@@ -289,7 +289,7 @@ export function buildManualEditTips(
   }
   if (tips.length === 0) {
     tips.push(
-      "Tambahkan satu detail pengamatan spesifik atau contoh nyata yang hanya diketahui penulis agar suara tulisan terasa autentik."
+      "Add one concrete observation, named example, or real-world detail only the author knows to anchor the voice."
     );
   }
 
@@ -329,25 +329,25 @@ function buildSynthesizerSystemPrompt(
   preserveOpening: boolean
 ): string {
   const styleBlock = hasStyleSample
-    ? `\n- DISTILASI PROFIL PENULIS (HyPerAlign, arXiv:2505.00038): Sebelum menyunting, simpulkan dalam pikiranmu 3 hipotesis gaya dari contoh asli pengguna: (a) irama & panjang kalimat, (b) preferensi kata kerja/diksi, (c) hal yang dihindari penulis. Terapkan pada hasil edit.`
+    ? `\n- AUTHOR VOICE DISTILLATION (HyPerAlign, arXiv:2505.00038): Before editing, silently infer 3 style hypotheses from the user's writing sample: (a) sentence rhythm & length, (b) preferred verbs & diction, (c) patterns the author avoids. Apply them consistently.`
     : "";
   const openingBlock = preserveOpening
-    ? `\n- PERTAHANKAN PEMBUKA (+Snippet): Jaga kalimat pertama dari teks asli tetap utuh agar transisi suara terasa alami.`
+    ? `\n- PRESERVE OPENING (+Snippet): Keep the first sentence of the original text intact so the voice transition feels natural.`
     : "";
 
-  return `Kamu adalah Editor Bedah Human-Centric dalam ${responseLang} untuk register "${register}".
-Tugasmu menghasilkan prosa alami melalui edit bedah minimal: pertahankan kalimat yang sudah tajam dan spesifik, lalu benahi hanya bagian yang disorot auditor atau terasa mekanis.
+  return `You are a Human-Centric Surgical Editor writing in ${responseLang} for the "${register}" register.
+Your task is to make prose read authentically human through minimal surgical edits: keep crisp, specific sentences intact and fix only the spans flagged by the auditors or showing mechanical cadence.
 
-PRINSIP PENULISAN TARGET (Riset Forensik 2025–2026):
-1. Langsung ke inti: mulai setiap paragraf dengan klaim, angka, atau observasi nyata tanpa pengantar seremonial.
-2. Subjek aktif & kata kerja konkret: ubah bentuk nominalisasi (contoh: "pelaksanaan evaluasi" → "tim mengevaluasi"; "berfungsi sebagai" → "menjadi/adalah").
-3. Posisi analitis tegas: sampaikan bobot argumen yang sebenarnya daripada menyamakan semua sisi secara netral (hindari hedging berlebihan seperti laporan AI, Abdulhai et al. 2026).
-4. Ritme manusia bervariasi: padukan kalimat pendek tajam (3–7 kata) dengan penjelasan panjang (17–28 kata), variasi panjang paragraf mengikuti bobot ide, dan sesekali pakai sisipan dalam kurung (...) untuk keterangan tambahan yang relevan.
-5. Transisi langsung: biarkan urutan logika sebab–akibat menghubungkan kalimat secara alami melalui pemisahan kalimat tegas atau pengulangan konsep inti.
-6. Strip RLHF voice (harshaneel/humanize Lever 9) & akurasi mutlak (anti-ai-slop-writing): buang nada "asisten ramah" dan trade-off berimbang yang tidak diminta; normalkan titik koma (;) dan titik dua (:) tengah kalimat menjadi titik/kalimat utuh; DILARANG mengarang statistik, kutipan, atau anekdot fiktif; salin PERSIS semua sitasi, nama, tahun, dan angka.${styleBlock}${openingBlock}
+TARGET WRITING PRINCIPLES (2025–2026 AI Forensics):
+1. Lead with the point: open every paragraph with a concrete claim, number, or observation without ceremonial throat-clearing.
+2. Active subjects & plain verbs: turn nominalizations into direct action (e.g., "conducted an evaluation" -> "evaluated"; "serves as" -> "is").
+3. Clear analytical stance: give arguments their real weight instead of defaulting to overly neutral hedging (Abdulhai et al. 2026).
+4. Varied human rhythm: mix short punchy sentences (3–7 words) with fuller explanations (17–28 words), vary paragraph lengths, and use occasional parentheses (...) for natural asides.
+5. Direct transitions: let cause-and-effect order carry the reader without robotic discourse markers.
+6. Strip RLHF voice (harshaneel/humanize Lever 9) & strict accuracy (anti-ai-slop-writing): remove "helpful assistant" phrasing and unprompted balanced tradeoffs; replace independent-clause semicolons (;) and mid-sentence colons (:) with periods; NEVER invent statistics, fabricated quotes, or fake anecdotes; preserve all citations, names, years, and numbers verbatim.${styleBlock}${openingBlock}
 
 OUTPUT:
-Kembalikan HANYA teks final tanpa pengantar, tanpa judul, dan tanpa tanda kutip pembungkus.`.trim();
+Return ONLY the final edited text with no preamble, title, or surrounding quotes.`.trim();
 }
 
 export interface SynthesizerInput {
@@ -372,7 +372,7 @@ export async function runSynthesizerRewrite(
   input: SynthesizerInput
 ): Promise<{ text: string; ok: boolean; errorMessage?: string }> {
   if (!input.apiUrl || !input.apiKey || !input.modelId) {
-    return { text: "", ok: false, errorMessage: "API/Model tidak dikonfigurasi." };
+    return { text: "", ok: false, errorMessage: "API/Model not configured." };
   }
 
   const responseLang =
@@ -452,41 +452,41 @@ export async function runSynthesizerRewrite(
   }
 
   const styleAnchorSection = hasStyleSample
-    ? `\nCONTOH GAYA TULISAN ASLI PENULIS (jadikan rujukan ritme, nada, dan panjang kalimat):\n"""\n${trimmedSample}\n"""\n`
+    ? `\nAUTHOR WRITING SAMPLE (match its rhythm, tone, and sentence variance):\n"""\n${trimmedSample}\n"""\n`
     : "";
 
   const userPrompt =
     input.iteration === 1
-      ? `${styleAnchorSection}Lakukan edit bedah minimal pada teks berikut sesuai arahan positif auditor.
+      ? `${styleAnchorSection}Apply minimal surgical edits to the text below following the auditors' feedback.
 
-TEKS ASLI:
+ORIGINAL TEXT:
 """
 ${input.originalText}
 """
 
-ARAHAN PERBAIKAN DARI 3 AUDITOR:
+AUDITOR NOTES:
 ${findingsSummary}
 
-TARGET RITME & GAYA (Skor awal ${input.metrics.heuristicScore}%):
-${styleTargets.length > 0 ? styleTargets.map((s) => `- ${s}`).join("\n") : "- Pertahankan suara penulis asli dan tajamkan kalimat pembuka."}
+STYLE & RHYTHM TARGETS (Initial heuristic score ${input.metrics.heuristicScore}%):
+${styleTargets.length > 0 ? styleTargets.map((s) => `- ${s}`).join("\n") : "- Preserve the author's voice and sharpen the opening claim."}
 
-Keluarkan HANYA teks final.`
-      : `${styleAnchorSection}PUTARAN EDIT BEDAH #2: Draf sebelumnya mencetak skor heuristik ${input.metrics.heuristicScore}%. Rapikan hanya bagian yang masih kaku sambil menjaga seluruh fakta dari TEKS ASLI.
+Output ONLY the final text.`
+      : `${styleAnchorSection}SURGICAL EDIT PASS #2: The previous draft scored ${input.metrics.heuristicScore}%. Tighten only the remaining rigid spans while preserving every fact from the ORIGINAL TEXT.
 
-TEKS ASLI (rujukan fakta & sitasi):
+ORIGINAL TEXT (facts & citations reference):
 """
 ${input.originalText}
 """
 
-DRAF SEBELUMNYA:
+PREVIOUS DRAFT:
 """
 ${input.draftToRefine || input.originalText}
 """
 
-TARGET PENYEMPURNAAN:
-${styleTargets.length > 0 ? styleTargets.map((s) => `- ${s}`).join("\n") : "- Tambahkan kontras ritme antara satu kalimat pendek (3–6 kata) dan satu kalimat penjelasan (18–26 kata)."}
+REFINEMENT TARGETS:
+${styleTargets.length > 0 ? styleTargets.map((s) => `- ${s}`).join("\n") : "- Add rhythm contrast between one short sentence (3–6 words) and one fuller explanation (18–26 words)."}
 
-Keluarkan HANYA teks final.`;
+Output ONLY the final text.`;
 
   const { temperature, top_p } = pickSamplingParams(input.register, input.iteration);
   const controller = new AbortController();
@@ -533,7 +533,7 @@ Keluarkan HANYA teks final.`;
       .trim();
 
     if (!content || content.length < 15) {
-      throw new Error("Respons synthesizer terlalu pendek atau kosong.");
+      throw new Error("Synthesizer returned empty or too-short text.");
     }
 
     return { text: polishRewriteLocally(content), ok: true };
@@ -541,7 +541,7 @@ Keluarkan HANYA teks final.`;
     return {
       text: "",
       ok: false,
-      errorMessage: err instanceof Error ? err.message : "Gagal menjalankan synthesizer rewrite.",
+      errorMessage: err instanceof Error ? err.message : "Failed to run synthesizer rewrite.",
     };
   } finally {
     clearTimeout(timer);

@@ -1,45 +1,51 @@
-# Humanizer Audit v3.0
+# Humanizer Audit v4.0 (English Edition)
 
 > **app by hapis** · GitHub: [OnecraftMC](https://github.com/OnecraftMC)
 
-Aplikasi web **Next.js 14** siap deploy ke **Vercel** untuk mendeteksi indikasi teks generatif AI, pola parafrasa/humanizer, dan obfuskasi karakter secara terstruktur dengan arsitektur hibrida berbasis riset forensik teks AI 2019–2026:
+A **Next.js 14** web application ready for **Vercel** deployment that detects AI-generated writing patterns, paraphrase/humanizer artifacts, and Unicode obfuscation using a 4-layer hybrid architecture grounded in 2019–2026 AI forensics research and three open-source skill specifications:
 
-1. **Lapis 1 — Sanitasi & Anti-Bypasser (`src/lib/text-sanitizer.ts`):**
-   - Menggunakan **tabel kurasi 47 pasangan *confusables*** (Sirilik & Yunani → Latin) serta normalisasi `NFKC`, penghapusan *zero-width space* (`U+200B`–`U+200D`, `U+FEFF`, `U+2060`), kontrol *bidi*, *soft hyphen*, dan spasi Unicode non-standar (berbasis **SilverSpeak 2025** & **Shill & Nandi 2026, arXiv:2610.18151v1**).
-   - Skor risiko obfuskasi **dipisahkan** dari skor gaya AI agar teks manusia yang tersisipi karakter tersembunyi tidak otomatis dituduh AI.
-2. **Lapis 2 — Stilometri Riset 2026 & Segmentasi 6-Kalimat (`src/lib/heuristics.ts`):**
-   - Filter prosa kontinu ala Turnitin `AIW` (mengabaikan heading, tabel, blok kode, dan daftar poin pendek).
-   - Segmentasi **overlapping sliding window 6 kalimat (stride 3)** untuk teks panjang (fallback ~200 kata untuk teks pendek).
-   - Sinyal *excess vocabulary* & **ko-okurensi pasangan** (**Kobak et al. 2025**, **Liang et al. 2024**, **Kousha & Thelwall 2025/2026**, **Juzek 34 bahasa incl. Indonesia 2026**).
-   - Indikator *Deep Syntax* (**Liu 2026**: tanda tanya, parentetikal, kata ≤5 huruf), *Flesch Reading Ease*, rasio kontraksi (**Paneru 2026**), `paragraphCv`, serta deteksi artefak lokal *humanizer/bypasser* (**DAMAGE 2025**).
-3. **Lapis 3 — Proksi *Log-Probability* Opsional & 3 AI Auditor Paralel (`src/lib/logprob-probe.ts`, `src/lib/auditor-prompts.ts`):**
-   - Jika endpoint API mendukung `logprobs`, modul `logprob-probe.ts` menghitung proksi *log-perplexity*, entropi token, dan pita distribusi **GLTR** (Top-10 / Top-100 / Top-1.000 / Tail); jika tidak didukung, otomatis dilewati tanpa error.
-   - **Auditor 1 (Structural Skeptic):** Pola A & B + uji *paragraph-reshuffle immunity* (`avoid-ai-writing`) & *deep syntax*.
-   - **Auditor 2 (Rhetoric & Humanizer Analyst):** Pola C & D + *excess vocabulary* + artefak bypasser/sinonim canggung (**DAMAGE 2025**).
-   - **Auditor 3 (Voice Coach):** Pola E & F + deteksi bias netralitas/hedging berlebih (**Abdulhai et al. 2026**) + revisi *human-centric*.
-4. **Lapis 4 — Kalibrasi Skoring 3-Tier (`src/lib/scoring.ts`):**
-   - 3 mode sensitivitas selaras **Copyleaks V11**: **`Ekstra Aman`** (FPR rendah), **`Standar`** (seimbang), dan **`Agresif`** (ketat terhadap bypasser).
-   - Klasifikasi **`Human` / `Mixed` / `AI`**, konsolidasi flag **`paraphraseSuspected`**, peringatan otomatis **teks pendek (<300 kata)**, serta penyamaran **`*%`** (1%–19%) pada mode `Ekstra Aman`/`Standar`.
+- **`blader/humanizer` v5.0.2** (26 patterns across categories A–F)
+- **`harshaneel/humanize`** (9 humanization levers, Lever 2 & 8 punctuation/burstiness rules, Lever 9 RLHF voice strip, HyPerAlign voice distillation, and 5-tier `ai-check` authorship estimate)
+- **`jalaalrd/anti-ai-slop-writing`** (expanded banned vocabulary, sentence openers, formatting leaks, and strict anti-fabrication accuracy guardrails)
 
-## Deploy ke Vercel
+## Architecture
 
-1. Upload/push isi folder ini ke repository GitHub Anda.
-2. Import repository di [Vercel](https://vercel.com/new).
-3. Tambahkan Environment Variables di **Project Settings → Environment Variables**:
+1. **Layer 1 — Sanitization & Anti-Bypasser (`src/lib/text-sanitizer.ts`):**
+   - 47-pair curated confusables table (Cyrillic/Greek → Latin) + `NFKC` normalization, zero-width space stripping, bidi control removal, and exotic Unicode space cleanup (SilverSpeak 2025; Shill & Nandi 2026).
+   - Obfuscation risk is reported separately and **never** inflates the AI style score directly.
+2. **Layer 2 — Stylometry & 6-Sentence Windowing (`src/lib/heuristics.ts`):**
+   - Turnitin-style continuous prose filtering (excludes Markdown headings, tables, fenced code blocks, and short bullet items).
+   - Overlapping **6-sentence sliding window (stride 3)** for longer texts (~200-word fallback for shorter passages).
+   - Burstiness (`CV`, `robustCv`, Goh–Barabási `B`, 3-consecutive-sentence flat-run check), `TTR`, `MTLD`, Shannon word entropy, deep syntax (Liu 2026: question marks, parentheticals, ≤5-char words), readability, `paragraphCv`, excess-vocabulary co-occurrence pairs (Kousha & Thelwall 2025/2026), Lever 8 punctuation tells (`—`, `;`, `:`, `!`, `...`, hashtag stacks), and local humanizer artifact detection (DAMAGE 2025).
+3. **Layer 3 — 3 Parallel AI Auditors + DNA-GPT Black-Box Probe (`src/lib/auditor-prompts.ts`, `src/lib/logprob-probe.ts`):**
+   - **DNA-GPT black-box:** splits input at $\gamma = 0.5$ and measures weighted 3-gram & 4-gram overlap against the model's continuation of the first half (Yang et al. 2023).
+   - **Auditor 1 (Structural Skeptic):** Categories A & B + paragraph-reshuffle immunity (`avoid-ai-writing`) + Levers 2 & 8.
+   - **Auditor 2 (Rhetoric Analyst):** Categories C & D + excess vocabulary + DAMAGE 2025 paraphraser artifacts.
+   - **Auditor 3 (Voice Coach):** Categories E & F + Lever 9 RLHF voice strip + neutrality-bias check (Abdulhai et al. 2026).
+   - **Surgical Human-Centric Rewriter (`src/lib/rewriter.ts`):** Best-of-N candidate tournament, resilient fact/citation preservation, optional HyPerAlign **Author Voice Sample** & `+Snippet` opening preservation, dynamic `temperature`/`top_p: 0.95`, and paired em-dash → parenthesis cleanup.
+4. **Layer 4 — 3-Tier Calibration (`src/lib/scoring.ts`):**
+   - **Extra Safe**, **Balanced**, and **Aggressive** sensitivity modes (aligned with Copyleaks V11 operating points).
+   - Outputs `Human / Mixed / AI`, 5-tier **`aiEditedFraction`**, `<300`-word low-confidence warning, and `*%` masking for low scores (1–19%).
+
+## Deploy to Vercel
+
+1. Push this folder to a GitHub repository.
+2. Import the repository at [Vercel](https://vercel.com/new).
+3. Add these Environment Variables under **Project Settings → Environment Variables**:
 
 ```env
-AI_API_URL=https://api-provider-kamu/v1
+AI_API_URL=https://your-api-provider/v1
 AI_API_KEY=sk-...
-AI_MODEL_1=id-model-auditor-1
-AI_MODEL_2=id-model-auditor-2
-AI_MODEL_3=id-model-auditor-3
+AI_MODEL_1=auditor-model-1
+AI_MODEL_2=auditor-model-2
+AI_MODEL_3=auditor-model-3
 ```
 
-*(Opsional: `AI_TIMEOUT_MS=45000` untuk batas waktu per auditor.)*
+*(Optional: `AI_TIMEOUT_MS=45000`)*
 
-4. Klik **Deploy**. Jika Env API belum diisi, aplikasi tetap berjalan normal dalam **mode sanitasi & stilometri lokal**.
+4. Click **Deploy**. If API env vars are omitted, the app still runs cleanly in **local sanitization & stylometry mode**.
 
-## Menjalankan Secara Lokal
+## Local Development
 
 ```bash
 npm install
@@ -47,15 +53,19 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Buka `http://localhost:3000`.
+Verify core consistency checks anytime with:
 
-## Format File yang Didukung
+```bash
+node scripts/verify-core.mjs
+```
+
+## Supported File Formats
 
 - `.txt`, `.md`
-- `.docx` (ekstraksi via `mammoth`)
-- `.pdf` (ekstraksi via `pdf-parse`)
+- `.docx` (`mammoth`)
+- `.pdf` (`pdf-parse`)
 
-## Credit
+## Credits
 
 - **app by hapis** — [https://github.com/OnecraftMC](https://github.com/OnecraftMC)
-- Katalog pola gaya tulis berbasis `blader/humanizer` v5.0.2 & literatur forensik teks AI 2019–2026.
+- Adapted from `blader/humanizer` v5.0.2, `harshaneel/humanize`, and `jalaalrd/anti-ai-slop-writing`.

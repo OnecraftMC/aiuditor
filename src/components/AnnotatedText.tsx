@@ -65,10 +65,10 @@ export function AnnotatedText({ originalText, findings }: AnnotatedTextProps) {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-ink">
-          Teks Teranotasi <span className="font-mono text-xs text-muted">[titik masalah]</span>
+          Annotated Text <span className="font-mono text-xs text-muted">[flagged spans]</span>
         </h3>
         <span className="text-xs text-muted">
-          {findings.length} temuan · klik sorotan untuk detail
+          {findings.length} {findings.length === 1 ? "finding" : "findings"} · click a highlight for details
         </span>
       </div>
 
@@ -91,7 +91,7 @@ export function AnnotatedText({ originalText, findings }: AnnotatedTextProps) {
               className={`inline text-left rounded px-1 py-0.5 mx-0.5 border transition ${colorCls} ${
                 isSelected ? "ring-2 ring-offset-1 ring-ink/20 font-medium" : "hover:opacity-85"
               }`}
-              title={`Pola #${seg.finding.patternId} (${seg.finding.auditorName})`}
+              title={`Pattern #${seg.finding.patternId} (${seg.finding.auditorName})`}
             >
               [{seg.text}]
             </button>
@@ -103,18 +103,18 @@ export function AnnotatedText({ originalText, findings }: AnnotatedTextProps) {
         <div className="rounded-xl border border-border bg-surface p-3.5 text-xs space-y-1.5 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold text-ink">
-              Pola #{selected.patternId} ({selected.category}):{" "}
-              {getPatternById(selected.patternId)?.nameId ?? "Pola Gaya AI"}
+              Pattern #{selected.patternId} ({selected.category}):{" "}
+              {getPatternById(selected.patternId)?.name ?? "AI Style Pattern"}
             </span>
             <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#F1EFEA] text-muted font-medium">
               {selected.auditorName}
             </span>
           </div>
           <p className="text-muted leading-relaxed">
-            <strong className="text-ink font-medium">Catatan:</strong> {selected.issue}
+            <strong className="text-ink font-medium">Note:</strong> {selected.issue}
           </p>
           <p className="text-emerald-dark leading-relaxed">
-            <strong className="font-medium">Saran:</strong> {selected.suggestion}
+            <strong className="font-medium">Suggestion:</strong> {selected.suggestion}
           </p>
         </div>
       )}

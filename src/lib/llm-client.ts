@@ -66,13 +66,13 @@ export async function callAuditor(
       roleName: config.roleName,
       personaTitle: config.personaTitle,
       focusCategories: config.focusCategories,
-      modelId: modelId || "Belum dikonfigurasi",
+      modelId: modelId || "Not configured",
       status: "not_configured",
-      summary: "Environment variable untuk auditor ini belum lengkap di Vercel / .env.local.",
+      summary: "Environment variables for this auditor are not configured in Vercel / .env.local.",
       aiScoreEstimate: null,
       findings: [],
       rewrite: "",
-      errorMessage: "Env API atau Model ID belum diisi.",
+      errorMessage: "API key or Model ID is missing.",
     };
   }
 
@@ -92,11 +92,12 @@ export async function callAuditor(
       body: JSON.stringify({
         model: modelId,
         temperature: 0.2,
+        max_tokens: 1800,
         messages: [
           { role: "system", content: config.systemPrompt },
           {
             role: "user",
-            content: `Audit teks berikut dan kembalikan JSON terstruktur sesuai instruksi:\n\n"""\n${text}\n"""`,
+            content: `Audit the following text and return structured JSON as instructed:\n\n"""\n${text}\n"""`,
           },
         ],
       }),
@@ -112,7 +113,7 @@ export async function callAuditor(
     const parsed = extractJsonObject(content);
 
     if (!parsed) {
-      throw new Error("Respons model bukan JSON valid.");
+      throw new Error("Model did not return valid JSON.");
     }
 
     const rawFindings = Array.isArray(parsed.findings) ? parsed.findings : [];
@@ -128,8 +129,8 @@ export async function callAuditor(
           category: normalizeCategory(obj.category, patternId),
           quote,
           severity: normalizeSeverity(obj.severity),
-          issue: String(obj.issue || "Terdeteksi pola tulisan AI.").trim(),
-          suggestion: String(obj.suggestion || "Tulis ulang agar lebih langsung dan alami.").trim(),
+          issue: String(obj.issue || "AI writing pattern detected.").trim(),
+          suggestion: String(obj.suggestion || "Rewrite to sound more direct and natural.").trim(),
           auditorId: config.id,
           auditorName: config.roleName,
         };
@@ -151,7 +152,7 @@ export async function callAuditor(
       focusCategories: config.focusCategories,
       modelId,
       status: "ok",
-      summary: String(parsed.summary || "Audit selesai dijalankan.").trim(),
+      summary: String(parsed.summary || "Audit complete.").trim(),
       aiScoreEstimate,
       confidence: normalizeConfidence(parsed.confidence),
       humanizerSuspected,
@@ -164,9 +165,9 @@ export async function callAuditor(
     const message =
       err instanceof Error
         ? err.name === "AbortError"
-          ? `Timeout setelah ${Math.round(timeoutMs / 1000)} detik.`
+          ? `Timed out after ${Math.round(timeoutMs / 1000)} seconds.`
           : err.message
-        : "Gagal menghubungi API model.";
+        : "Failed to reach the model API.";
 
     return {
       auditorId: config.id,
@@ -175,7 +176,7 @@ export async function callAuditor(
       focusCategories: config.focusCategories,
       modelId,
       status: "error",
-      summary: "Auditor gagal memproses teks. Dua auditor lain dan skor heuristik tetap ditampilkan.",
+      summary: "This auditor failed to process the text. The other auditors and local heuristics remain available.",
       aiScoreEstimate: null,
       findings: [],
       rewrite: "",

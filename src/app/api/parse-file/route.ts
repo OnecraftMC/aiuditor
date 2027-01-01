@@ -10,12 +10,12 @@ export async function POST(req: NextRequest) {
     const file = formData.get("file");
 
     if (!file || !(file instanceof File)) {
-      return NextResponse.json({ error: "Tidak ada file yang diunggah." }, { status: 400 });
+      return NextResponse.json({ error: "No file uploaded." }, { status: 400 });
     }
 
     if (file.size > MAX_FILE_BYTES) {
       return NextResponse.json(
-        { error: "Ukuran file melebihi batas 5 MB." },
+        { error: "File size exceeds the 5 MB limit." },
         { status: 400 }
       );
     }
@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
       text = result?.text || "";
     } else {
       return NextResponse.json(
-        { error: "Format tidak didukung. Gunakan file .txt, .md, .docx, atau .pdf." },
+        { error: "Unsupported format. Please upload a .txt, .md, .docx, or .pdf file." },
         { status: 400 }
       );
     }
@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
     const cleaned = text.replace(/\r\n/g, "\n").trim();
     if (!cleaned) {
       return NextResponse.json(
-        { error: "File berhasil dibaca tetapi tidak berisi teks yang dapat diaudit." },
+        { error: "The file was read successfully, but it contains no auditable text." },
         { status: 400 }
       );
     }
@@ -58,7 +58,7 @@ export async function POST(req: NextRequest) {
       text: cleaned,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Gagal membaca file.";
+    const message = err instanceof Error ? err.message : "Failed to read file.";
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

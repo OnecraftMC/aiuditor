@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { buildAuditorPrompts } from "@/lib/auditor-prompts";
 import { detectLanguage, runHeuristics } from "@/lib/heuristics";
 import { callAuditor } from "@/lib/llm-client";
+import { runDecisionClassifier } from "@/lib/decision-classifier";
 import { probeLogprobs } from "@/lib/logprob-probe";
 import {
   buildManualEditTips,
@@ -23,13 +24,14 @@ import type {
 } from "@/lib/types";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 const MAX_TEXT_CHARS = 25000;
 
-function pickBestRewriteModel(modelIds: string[]): string {
-  // Prefer Auditor 3's model (Voice Coach), otherwise any configured model
-  return modelIds[2] || modelIds[1] || modelIds[0] || "";
+function pickBestRewriteModel(modelIds: string[], failedModelId?: string): string {
+  // Prefer Auditor 3 (Voice Coach) unless it just timed out/errored, then fall back cleanly
+  const ordered = [modelIds[2], modelIds[1], modelIds[0]].filter(Boolean);
+  return ordered.find((m) => m !== failedModelId) || ordered[0] || "";
 }
 
 export async function POST(req: NextRequest) {
@@ -43,7 +45,7 @@ export async function POST(req: NextRequest) {
     : "Akademik";
   const language: LanguageMode = ["auto", "id", "en"].includes(body?.language)
     ? body.language
-    : "auto";
+    : "en";
   const sensitivity: SensitivityMode =
     body?.sensitivity === "ekstra_aman" || body?.sensitivity === "standar" || body?.sensitivity === "agresif"
       ? body.sensitivity
@@ -54,14 +56,14 @@ export async function POST(req: NextRequest) {
 
   if (trimmedRaw.length < 20) {
     return NextResponse.json(
-      { error: "Masukkan minimal 20 karakter teks agar audit bermakna." },
+      { error: "Please enter at least 20 characters for a meaningful audit." },
       { status: 400 }
     );
   }
 
   if (trimmedRaw.length > MAX_TEXT_CHARS) {
     return NextResponse.json(
-      { error: `Panjang teks melebihi batas ${MAX_TEXT_CHARS.toLocaleString("id-ID")} karakter.` },
+      { error: `Text exceeds the ${MAX_TEXT_CHARS.toLocaleString("en-US")}-character limit.` },
       { status: 400 }
     );
   }
@@ -71,7 +73,7 @@ export async function POST(req: NextRequest) {
   const stream = new ReadableStream({
     async start(controller) {
       const startedAt = Date.now();
-      const DEADLINE_MS = 52000; // stay safely inside Vercel 60s maxDuration
+      const DEADLINE_MS = Math.max(30000, Math.min(115000, Number(process.env.AI_DEADLINE_MS) || 55000)); // set AI_DEADLINE_MS=105000 on Vercel Pro/Fluid
       const remainingMs = () => DEADLINE_MS - (Date.now() - startedAt);
       const boundedTimeout = (preferredMs: number, reserveMs = 6000) =>
         Math.max(4000, Math.min(preferredMs, remainingMs() - reserveMs));
@@ -90,7 +92,7 @@ export async function POST(req: NextRequest) {
           type: "progress",
           step: "sanitize",
           status: "running",
-          message: "Memeriksa teks Anda",
+          message: "Scanning & sanitizing input text",
           detail: "Sanitasi Unicode, deteksi karakter zero-width & homoglyph…",
           percent: 6,
         });
@@ -99,7 +101,7 @@ export async function POST(req: NextRequest) {
           type: "progress",
           step: "sanitize",
           status: "done",
-          message: "Memeriksa teks Anda",
+          message: "Scanning & sanitizing input text",
           detail: obfuscation.hasObfuscation
             ? `Ditemukan risiko obfuskasi (${obfuscation.obfuscationRiskScore}%) — dibersihkan.`
             : "Teks bersih dari karakter manipulasi tersembunyi.",
@@ -111,8 +113,8 @@ export async function POST(req: NextRequest) {
           type: "progress",
           step: "heuristics",
           status: "running",
-          message: "Mendeteksi pola AI dalam teks Anda",
-          detail: `Menjalankan stilometri mode ${sensitivity} (CV, Goh–Barabási, MTLD, entropi, windowing)…`,
+          message: "Analyzing stylometric & AI patterns",
+          detail: `Running ${sensitivity} stylometry (CV, Goh–Barabási, MTLD, deep syntax, 6-sentence windowing)…`,
           percent: 18,
         });
         const detectedLang = language === "auto" ? detectLanguage(cleanText) : language;
@@ -121,8 +123,8 @@ export async function POST(req: NextRequest) {
           type: "progress",
           step: "heuristics",
           status: "done",
-          message: "Mendeteksi pola AI dalam teks Anda",
-          detail: `Skor heuristik lokal: ${heuristics.heuristicScore}% · ${heuristics.clicheHits.length} pola terdeteksi · ${heuristics.segments.length} segmen.`,
+          message: "Analyzing stylometric & AI patterns",
+          detail: `Local heuristic score: ${heuristics.heuristicScore}% · ${heuristics.clicheHits.length} pattern hits · ${heuristics.segments.length} segments.`,
           percent: 25,
         });
 
@@ -136,8 +138,8 @@ export async function POST(req: NextRequest) {
         ];
         const hasAnyLlm = Boolean(apiUrl && apiKey && modelIds.some(Boolean));
         const baseTimeoutMs = Math.max(
-          8000,
-          Math.min(22000, Number(process.env.AI_TIMEOUT_MS) || 18000)
+          10000,
+          Math.min(45000, Number(process.env.AI_TIMEOUT_MS) || 30000)
         );
 
         const promptConfigs = buildAuditorPrompts(register, language, detectedLang, sensitivity);
@@ -147,10 +149,10 @@ export async function POST(req: NextRequest) {
           type: "progress",
           step: "auditors",
           status: "running",
-          message: "Meminta 3 model AI untuk mengaudit",
+          message: "Running 3 parallel AI auditors",
           detail: hasAnyLlm
-            ? "Auditor 1, 2, dan 3 sedang menganalisis secara paralel…"
-            : "Environment API belum lengkap — melewati panggilan LLM.",
+            ? "Auditors 1, 2, and 3 are analyzing in parallel…"
+            : "API environment variables not set — skipping LLM calls.",
           percent: 30,
         });
 
@@ -158,6 +160,9 @@ export async function POST(req: NextRequest) {
         const probeModelId = modelIds.find(Boolean) || "";
         const logprobPromise = hasAnyLlm && probeModelId
           ? probeLogprobs(apiUrl, apiKey, probeModelId, cleanText)
+          : Promise.resolve(null);
+        const decisionPromise = process.env.NVIDIA_API_KEY?.trim()
+          ? runDecisionClassifier(cleanText, boundedTimeout(12000, 3000))
           : Promise.resolve(null);
 
         let initialCompleted = 0;
@@ -171,7 +176,7 @@ export async function POST(req: NextRequest) {
                 cleanText,
                 apiUrl,
                 apiKey,
-                boundedTimeout(baseTimeoutMs, 18000)
+                boundedTimeout(baseTimeoutMs, 12000)
               );
             } catch (err) {
               res = {
@@ -179,7 +184,7 @@ export async function POST(req: NextRequest) {
                 roleName: cfg.roleName,
                 personaTitle: cfg.personaTitle,
                 focusCategories: cfg.focusCategories,
-                modelId: modelIds[idx] || "Belum dikonfigurasi",
+                modelId: modelIds[idx] || "Not configured",
                 status: "error",
                 summary: "Gagal memanggil auditor ini.",
                 aiScoreEstimate: null,
@@ -194,7 +199,7 @@ export async function POST(req: NextRequest) {
               type: "progress",
               step: "auditors",
               status: initialCompleted < 3 ? "running" : "done",
-              message: "Meminta 3 model AI untuk mengaudit",
+              message: "Running 3 parallel AI auditors",
               detail: `${initialCompleted}/3 selesai — ${cfg.roleName} (${
                 res.status === "ok" ? `${res.aiScoreEstimate ?? 0}%` : res.status
               })`,
@@ -228,7 +233,8 @@ export async function POST(req: NextRequest) {
         let finalRewriteText = "";
         let rewriteVerification: RewriteVerification | undefined;
 
-        const synthModelId = pickBestRewriteModel(modelIds);
+        const failedAuditor3 = auditors.find((a) => a.auditorId === 3 && a.status !== "ok")?.modelId;
+        const synthModelId = pickBestRewriteModel(modelIds, failedAuditor3);
         // Gather existing rewrites from the 3 auditors as free tournament candidates
         const candidates: RewriteCandidate[] = [];
         for (const a of auditors) {
@@ -248,8 +254,8 @@ export async function POST(req: NextRequest) {
             type: "progress",
             step: "rewrite",
             status: "running",
-            message: "Menyusun versi perbaikan human-centric",
-            detail: "Menggabungkan temuan 3 auditor (Edit Bedah anti-DIPPER)…",
+            message: "Drafting human-centric surgical rewrite",
+            detail: "Integrating findings from all 3 auditors…",
             percent: 62,
           });
 
@@ -266,7 +272,7 @@ export async function POST(req: NextRequest) {
             modelId: synthModelId,
             apiUrl,
             apiKey,
-            timeoutMs: boundedTimeout(16000, 12000),
+            timeoutMs: boundedTimeout(24000, 8000),
             iteration: 1,
           });
 
@@ -282,7 +288,7 @@ export async function POST(req: NextRequest) {
             type: "progress",
             step: "rewrite",
             status: "done",
-            message: "Menyusun versi perbaikan human-centric",
+            message: "Drafting human-centric surgical rewrite",
             detail: synth1.ok
               ? `Draf Synthesizer siap — dibandingkan dengan ${candidates.length - 1} kandidat auditor.`
               : `Synthesizer gagal (${synth1.errorMessage || "error"}) — memakai kandidat auditor.`,
@@ -294,7 +300,7 @@ export async function POST(req: NextRequest) {
             type: "progress",
             step: "rewrite_check",
             status: "running",
-            message: "Menguji versi perbaikan terhadap detektor stilometri",
+            message: "Testing rewrite against stylometry detector",
             detail: `Menilai ${candidates.length} kandidat dengan detektor mode ${sensitivity} & cek sitasi…`,
             percent: 73,
           });
@@ -314,7 +320,7 @@ export async function POST(req: NextRequest) {
               type: "progress",
               step: "rewrite_check",
               status: "running",
-              message: "Menguji versi perbaikan terhadap detektor stilometri",
+              message: "Testing rewrite against stylometry detector",
               detail: `Kandidat terbaik (${best.label}) masih ${best.metrics.heuristicScore}% — menjalankan Edit Bedah #2…`,
               percent: 77,
             });
@@ -333,7 +339,7 @@ export async function POST(req: NextRequest) {
               modelId: synthModelId,
               apiUrl,
               apiKey,
-              timeoutMs: boundedTimeout(14000, 10000),
+              timeoutMs: boundedTimeout(22000, 8000),
               iteration: 2,
             });
 
@@ -358,7 +364,7 @@ export async function POST(req: NextRequest) {
               type: "progress",
               step: "rewrite_check",
               status: "done",
-              message: "Menguji versi perbaikan terhadap detektor stilometri",
+              message: "Testing rewrite against stylometry detector",
               detail: `Pemenang dari ${ranked.length} kandidat: ${best.label} (${draftMetrics.heuristicScore}% · sitasi ${draftFacts.preservedCount}/${draftFacts.totalFacts}).`,
               percent: 82,
             });
@@ -370,12 +376,12 @@ export async function POST(req: NextRequest) {
                 type: "progress",
                 step: "reaudit",
                 status: "running",
-                message: "Mengaudit ulang versi perbaikan dengan 3 model AI",
+                message: "Re-auditing final rewrite with AI auditors",
                 detail: `Memverifikasi kandidat terbaik (${best.label}) di mata 3 auditor…`,
                 percent: 84,
               });
 
-              const reauditTimeout = boundedTimeout(16000, 3000);
+              const reauditTimeout = boundedTimeout(24000, 3000);
               let reauditCompleted = 0;
               reauditAuditors = await Promise.all(
                 promptConfigs.map(async (cfg, idx) => {
@@ -395,7 +401,7 @@ export async function POST(req: NextRequest) {
                       roleName: cfg.roleName,
                       personaTitle: cfg.personaTitle,
                       focusCategories: cfg.focusCategories,
-                      modelId: modelIds[idx] || "Belum dikonfigurasi",
+                      modelId: modelIds[idx] || "Not configured",
                       status: "error",
                       summary: "Gagal mengaudit ulang versi perbaikan.",
                       aiScoreEstimate: null,
@@ -409,7 +415,7 @@ export async function POST(req: NextRequest) {
                     type: "progress",
                     step: "reaudit",
                     status: reauditCompleted < 3 ? "running" : "done",
-                    message: "Mengaudit ulang versi perbaikan dengan 3 model AI",
+                    message: "Re-auditing final rewrite with AI auditors",
                     detail: `${reauditCompleted}/3 selesai — ${cfg.roleName} (${
                       res.status === "ok" ? `${res.aiScoreEstimate ?? 0}%` : res.status
                     })`,
@@ -423,7 +429,7 @@ export async function POST(req: NextRequest) {
                 type: "progress",
                 step: "reaudit",
                 status: "skipped",
-                message: "Mengaudit ulang versi perbaikan dengan 3 model AI",
+                message: "Re-auditing final rewrite with AI auditors",
                 detail: "Waktu server hampir habis — hasil verifikasi heuristik & sitasi tetap ditampilkan.",
                 percent: 96,
               });
@@ -481,17 +487,17 @@ export async function POST(req: NextRequest) {
               reauditNote: isRegression
                 ? `Peringatan regresi: versi perbaikan otomatis (${best.label}) justru menaikkan/menyamai skor AI (${initialHybrid.finalAiPercentage}% → ${reauditHybrid.finalAiPercentage}%). Ini fenomena umum parafraser LLM ("new fingerprint"). Jangan pakai mentah-mentah — terapkan langkah edit bedah di bawah.`
                 : cleanVerdict === "Bersih"
-                ? `Kandidat terbaik (${best.label} dari ${ranked.length} opsi) berhasil lolos uji ulang detektor heuristik & 3 auditor AI di mode ${sensitivity}.`
+                ? `Best candidate (${best.label} of ${ranked.length}) passed both local stylometry and AI re-audit in ${sensitivity} mode.`
                 : cleanVerdict === "Hampir Bersih"
                 ? `Kandidat terbaik (${best.label}) sudah menurunkan skor secara signifikan (${initialHybrid.finalAiPercentage}% → ${reauditHybrid.finalAiPercentage}%), tinggal memoles sedikit sinyal tersisa.`
-                : `Kandidat terbaik (${best.label}) belum sepenuhnya lolos mode ${sensitivity}. Gunakan langkah edit bedah di bawah untuk menambahkan suara penulis asli.`,
+                : `Best candidate (${best.label}) did not fully clear ${sensitivity} mode. Use the targeted manual edit tips below to inject authentic voice.`,
             };
           } else {
             emit({
               type: "progress",
               step: "rewrite_check",
               status: "skipped",
-              message: "Menguji versi perbaikan terhadap detektor stilometri",
+              message: "Testing rewrite against stylometry detector",
               detail: "Tidak ada teks perbaikan yang tersedia.",
               percent: 88,
             });
@@ -499,7 +505,7 @@ export async function POST(req: NextRequest) {
               type: "progress",
               step: "reaudit",
               status: "skipped",
-              message: "Mengaudit ulang versi perbaikan dengan 3 model AI",
+              message: "Re-auditing final rewrite with AI auditors",
               detail: "Dilewati karena tidak ada teks perbaikan.",
               percent: 96,
             });
@@ -509,7 +515,7 @@ export async function POST(req: NextRequest) {
             type: "progress",
             step: "rewrite",
             status: "skipped",
-            message: "Menyusun versi perbaikan human-centric",
+            message: "Drafting human-centric surgical rewrite",
             detail: "Membutuhkan API LLM di Environment Variables Vercel.",
             percent: 72,
           });
@@ -517,7 +523,7 @@ export async function POST(req: NextRequest) {
             type: "progress",
             step: "rewrite_check",
             status: "skipped",
-            message: "Menguji versi perbaikan terhadap detektor stilometri",
+            message: "Testing rewrite against stylometry detector",
             detail: "Dilewati (mode stilometri lokal).",
             percent: 84,
           });
@@ -525,16 +531,22 @@ export async function POST(req: NextRequest) {
             type: "progress",
             step: "reaudit",
             status: "skipped",
-            message: "Mengaudit ulang versi perbaikan dengan 3 model AI",
+            message: "Re-auditing final rewrite with AI auditors",
             detail: "Dilewati (mode stilometri lokal).",
             percent: 96,
           });
         }
 
-        const logprobWaitMs = Math.max(400, remainingMs() - 1000);
-        const logprobMetrics = await Promise.race([
-          logprobPromise,
-          new Promise<null>((resolve) => setTimeout(() => resolve(null), logprobWaitMs)),
+        const waitMs = Math.max(400, remainingMs() - 1000);
+        const [logprobMetrics, decisionMetrics] = await Promise.all([
+          Promise.race([
+            logprobPromise,
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), waitMs)),
+          ]),
+          Promise.race([
+            decisionPromise,
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), waitMs)),
+          ]),
         ]);
 
         const response = buildAuditResponse(
@@ -546,7 +558,8 @@ export async function POST(req: NextRequest) {
           auditors,
           rewriteVerification,
           finalRewriteText || undefined,
-          logprobMetrics
+          logprobMetrics,
+          decisionMetrics
         );
 
         emit({
@@ -556,7 +569,7 @@ export async function POST(req: NextRequest) {
         });
       } catch (err) {
         const message =
-          err instanceof Error ? err.message : "Terjadi kesalahan saat memproses audit.";
+          err instanceof Error ? err.message : "An unexpected error occurred while running the audit.";
         emit({ type: "error", error: message });
       } finally {
         controller.close();
