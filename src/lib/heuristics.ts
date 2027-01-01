@@ -31,11 +31,11 @@ const PHRASE_RULES: PhraseRule[] = [
 
   // B: Rhythm & Stacked Qualifiers
   { regex: /\b(bisa jadi berpotensi|mungkin berpotensi|berpotensi dapat|could potentially|might arguably|may potentially)\b/gi, patternId: 9, category: "B", weight: 5 },
-  { regex: /\b(selain itu|lebih lanjut|namun demikian|oleh karena itu|sehubungan dengan itu|pertama-tama|sebagai tambahan|moreover|furthermore|additionally|in addition|firstly|secondly)\b/gi, patternId: 7, category: "B", weight: 3.5 },
+  { regex: /\b(selain itu|lebih lanjut|namun demikian|oleh karena itu|sehubungan dengan itu|pertama-tama|sebagai tambahan|terlebih lagi|yang jelas|singkatnya|sebaliknya|moreover|furthermore|additionally|in addition|firstly|secondly|certainly|notably|importantly|crucially|essentially|clearly|undoubtedly|indeed|consequently|conversely|specifically)\b/gi, patternId: 7, category: "B", weight: 3.5 },
 
   // C: Inflation, Excess Vocabulary & Indonesian RLHF Calques
   { regex: /\b(lanskap|krusial|signifikan|menyelami|holistik|sinergi|paradigma|ekosistem yang dinamis|transformasi yang mendalam|komprehensif|inovatif|pentingnya|menyoroti|menekankan|menggarisbawahi|bernuansa|terobosan)\b/gi, patternId: 12, category: "C", weight: 3.8 },
-  { regex: /\b(delves?|delving|tapestry|testament|pivotal|crucial|robust|intricate|underscores?|meaningful|landscape|quietly|meticulous(?:ly)?|commendable|boasts?|streamline|revolutionize|revitalize|personalize|emphasize|nuanced?|necessitates?|versatile|noteworthy|interplay|bolster(?:s|ed|ing)?|foster(?:s|ed|ing)?|unveil(?:s|ed|ing)?|heighten(?:s|ed|ing)?|realm)\b/gi, patternId: 12, category: "C", weight: 3.5 },
+  { regex: /\b(delves?|delving|tapestry|testament|pivotal|crucial|robust|intricate|underscores?|meaningful|landscape|quietly|meticulous(?:ly)?|commendable|boasts?|streamline|revolutionize|revitalize|personalize|emphasize|nuanced?|necessitates?|versatile|noteworthy|interplay|bolster(?:s|ed|ing)?|foster(?:s|ed|ing)?|unveil(?:s|ed|ing)?|heighten(?:s|ed|ing)?|realm|vibrant|leverage(?:s|d|ing)?|facilitate(?:s|d)?|utilize(?:s|d)?|synergy|holistic|beacon|embark(?:s|ed|ing)?|spearhead(?:s|ed)?|curate(?:s|d)?|elevate(?:s|d)?|amplify|harness(?:es|ed)?|catalyst|cornerstone|linchpin|multifaceted|ever-evolving|game-changing|unparalleled|bustling|nestled)\b/gi, patternId: 12, category: "C", weight: 3.5 },
   { regex: /\b(menavigasi tantangan|memanfaatkan potensi besar|mentransformasi|mengadopsi pendekatan(?: yang seimbang)?|bukti nyata komitmen|membuka peluang baru|memperkuat posisi|tonggak penting|mengubah segalanya|tonggak sejarah|era baru|game changer|groundbreaking|transformative|foster(?:ing)? deeper|unlock(?:ing)? potential|navigate(?:s|d)? the complex|embrace(?:s|d)? a balanced)\b/gi, patternId: 13, category: "C", weight: 6 },
   { regex: /\b(saling mengimbangi|memiliki keterkaitan erat|memainkan peran(?: yang)? (?:krusial|penting|vital)|plays? a (?:crucial|pivotal|vital) role|associated with|connected to|linked to)\b/gi, patternId: 14, category: "C", weight: 4.5 },
   { regex: /\b(yang mencerminkan|yang menegaskan|yang menyoroti|yang menggambarkan|highlighting|underscoring|reflecting|symbolizing|showcasing|demonstrating)\b/gi, patternId: 15, category: "C", weight: 4.5 },
@@ -593,6 +593,20 @@ export function runHeuristics(cleanText: string, sensitivity: SensitivityMode = 
   }
 
   const emDashCount = (trimmed.match(/[—–]{1}|--/g) || []).length;
+  // v4.0 punctuation tells (harshaneel/humanize Lever 8 & jalaalrd/anti-ai-slop-writing)
+  const semicolonCount = (prose.match(/;/g) || []).length;
+  const midColonCount = (prose.match(/[a-z]{2,}:\s+[a-z]/g) || []).length;
+  const exclamationCount = (prose.match(/!/g) || []).length;
+  const ellipsisCount = (prose.match(/\.{3,}|…/g) || []).length;
+  const hashtagStackCount = (trimmed.match(/(?:#\w+\s+){2,}#\w+/g) || []).length;
+  // Lever 2 burstiness rule: runs of 3 consecutive sentences within 5 words of each other
+  let consecutiveUniformRuns = 0;
+  for (let i = 2; i < sentenceLengths.length; i++) {
+    const trio = [sentenceLengths[i - 2], sentenceLengths[i - 1], sentenceLengths[i]];
+    if (Math.max(...trio) - Math.min(...trio) <= 5) {
+      consecutiveUniformRuns++;
+    }
+  }
   const idPassive = (prose.match(/\bdi[a-z]{3,}(?:kan|i)?\b/gi) || []).length;
   const enPassive = (prose.match(/\b(is|are|was|were|been)\s+[a-z]+ed\b/gi) || []).length;
   const passiveRatio = clamp((idPassive + enPassive) / Math.max(1, wordCount), 0, 1);
@@ -683,6 +697,25 @@ export function runHeuristics(cleanText: string, sensitivity: SensitivityMode = 
   if (emDashCount >= (isAggressive ? 2 : isExtraSafe ? 4 : 3)) {
     categoryBuckets.B.weight += emDashCount * (isAggressive ? 3.5 : isExtraSafe ? 1.5 : 2.5);
     categoryBuckets.B.hits += 1;
+  }
+  // Lever 8: semicolons & mid-sentence colons (harshaneel/humanize)
+  if (semicolonCount >= (isAggressive ? 2 : isExtraSafe ? 4 : 3)) {
+    categoryBuckets.B.weight += semicolonCount * (isAggressive ? 2.5 : 1.5);
+    categoryBuckets.B.hits += 1;
+  }
+  if (midColonCount >= (isAggressive ? 2 : isExtraSafe ? 4 : 3)) {
+    categoryBuckets.B.weight += midColonCount * (isAggressive ? 2.5 : 1.5);
+    categoryBuckets.B.hits += 1;
+  }
+  // Lever 2: 3 consecutive sentences within 5 words of each other
+  if (consecutiveUniformRuns > 0) {
+    categoryBuckets.B.weight += Math.min(12, consecutiveUniformRuns * (isAggressive ? 3.5 : 2));
+    categoryBuckets.B.hits += 1;
+  }
+  // Anti-slop formatting tells (jalaalrd/anti-ai-slop-writing)
+  if (hashtagStackCount > 0 || exclamationCount >= (isAggressive ? 4 : 6) || ellipsisCount >= (isAggressive ? 3 : 5)) {
+    categoryBuckets.D.weight += (hashtagStackCount * 5) + (exclamationCount >= 4 ? 3 : 0) + (ellipsisCount >= 3 ? 3 : 0);
+    categoryBuckets.D.hits += 1;
   }
   if (passiveRatio > (isAggressive ? 0.065 : isExtraSafe ? 0.12 : 0.09)) {
     categoryBuckets.B.weight += isAggressive ? 7.5 : isExtraSafe ? 3 : 5;
@@ -824,6 +857,12 @@ export function runHeuristics(cleanText: string, sensitivity: SensitivityMode = 
     excessPairHits,
     humanizerArtifactScore,
     humanizerArtifacts,
+    semicolonCount,
+    midColonCount,
+    exclamationCount,
+    ellipsisCount,
+    hashtagStackCount,
+    consecutiveUniformRuns,
     proseFilteredRatio,
     categoryScores,
     segments,

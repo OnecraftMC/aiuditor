@@ -5,6 +5,7 @@ import type {
   AuditorResult,
   CategoryId,
   CategoryScore,
+  AiEditedFraction,
   Classification,
   ConfidenceLevel,
   HeuristicMetrics,
@@ -230,6 +231,13 @@ export function buildAuditResponse(
   } = computeHybridScore(heuristics, auditors, registerUsed, sensitivity);
 
   // Turnitin-style low-confidence masking applies in Ekstra Aman & Standar modes (1-19%)
+  // 5-tier AI-edited fraction estimate (harshaneel/humanize ai-check skill)
+  let aiEditedFraction: AiEditedFraction = "Pure human";
+  if (finalAiPercentage >= 85) aiEditedFraction = "Pure AI";
+  else if (finalAiPercentage >= 60) aiEditedFraction = "Heavily AI-edited";
+  else if (finalAiPercentage >= 30) aiEditedFraction = "Mixed authorship";
+  else if (finalAiPercentage >= 10) aiEditedFraction = "Lightly AI-assisted";
+
   const maskedLowScore = !isAggressive && finalAiPercentage >= 1 && finalAiPercentage <= 19;
   const displayScore = maskedLowScore ? "*%" : `${finalAiPercentage}%`;
 
@@ -321,6 +329,7 @@ export function buildAuditResponse(
     maskedLowScore,
     sensitivity,
     classification,
+    aiEditedFraction,
     confidenceLevel,
     riskLevel,
     riskSummary,

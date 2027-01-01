@@ -27,7 +27,7 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
               className="h-10 w-10 rounded-xl border border-border object-cover bg-white shrink-0"
             />
             <div>
-              <h2 className="text-lg font-semibold text-ink">Tentang Humanizer Audit v3.2</h2>
+              <h2 className="text-lg font-semibold text-ink">Tentang Humanizer Audit v4.0</h2>
               <p className="text-sm font-medium text-emerald mt-0.5">app by hapis</p>
             </div>
           </div>
@@ -42,7 +42,7 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
         </div>
 
         <p className="text-sm text-muted leading-relaxed">
-          <strong className="text-ink">Humanizer Audit v3.2</strong> memadukan arsitektur
+          <strong className="text-ink">Humanizer Audit v4.0</strong> memadukan arsitektur
           deteksi 4-lapis berbasis riset forensik teks AI 2019–2026, probe{" "}
           <span className="font-mono text-xs bg-[#F1EFEA] px-1.5 py-0.5 rounded text-ink">
             DNA-GPT black-box
@@ -50,8 +50,16 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
           , dan skill{" "}
           <span className="font-mono text-xs bg-[#F1EFEA] px-1.5 py-0.5 rounded text-ink">
             blader/humanizer v5.0.2
+          </span>
+          ,{" "}
+          <span className="font-mono text-xs bg-[#F1EFEA] px-1.5 py-0.5 rounded text-ink">
+            harshaneel/humanize
           </span>{" "}
-          (26 pola kategori A–F).
+          (9 levers &amp; 5-tier <code>ai-check</code>), serta{" "}
+          <span className="font-mono text-xs bg-[#F1EFEA] px-1.5 py-0.5 rounded text-ink">
+            jalaalrd/anti-ai-slop-writing
+          </span>
+          .
         </p>
 
         <ul className="space-y-1.5 text-xs text-muted list-disc pl-5 leading-relaxed">
@@ -98,8 +106,10 @@ AI_MODEL_3=id-model-auditor-3`}
         </div>
 
         <p className="text-xs text-muted leading-relaxed">
-          Catatan transparansi: skor persentase mengukur kemiripan statistik dan pola gaya
-          tulis AI, bukan bukti forensik mutlak. Jangan gunakan sebagai satu-satunya dasar
+          Catatan transparansi (learned-classifier ceiling): penyuntingan berbasis aturan
+          meningkatkan keterbacaan manusia dan menekan sinyal stilometri/perplexity, namun
+          classifier neural komersial tetap membaca bobot RLHF tingkat model. Skor ini
+          bukan bukti forensik mutlak. Jangan gunakan sebagai satu-satunya dasar
           keputusan akademik atau profesional.
         </p>
 

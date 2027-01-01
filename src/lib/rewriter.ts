@@ -185,6 +185,10 @@ export function rankRewriteCandidates(
     // v3.0 research-grounded penalties & bonus
     const humanizerPenalty = metrics.humanizerArtifactScore * 0.45;
     const excessPairPenalty = metrics.excessPairHits.length * 9;
+    const punctPenalty =
+      (metrics.semicolonCount >= 2 ? metrics.semicolonCount * 2 : 0) +
+      (metrics.midColonCount >= 2 ? metrics.midColonCount * 2 : 0) +
+      (metrics.consecutiveUniformRuns > 0 ? Math.min(8, metrics.consecutiveUniformRuns * 2.5) : 0);
     const paragraphUniformPenalty =
       metrics.paragraphCv > 0 && metrics.paragraphCv < 0.18 ? 6 : 0;
     const isCasualReg = register === "Santai/Blog" || register === "Bebas";
@@ -203,6 +207,7 @@ export function rankRewriteCandidates(
       lengthDriftPenalty +
       humanizerPenalty +
       excessPairPenalty +
+      punctPenalty +
       paragraphUniformPenalty -
       contractionBonus;
 
@@ -251,6 +256,16 @@ export function buildManualEditTips(
   if (metrics.sentenceCount >= 3 && metrics.cvSentenceLength < 0.42) {
     tips.push(
       `Variasi panjang kalimat masih rata (CV ${metrics.cvSentenceLength.toFixed(2)}). Selipkan 1–2 kalimat pendek tegas (3–7 kata) di dekat kalimat panjang (18–26 kata).`
+    );
+  }
+  if (metrics.consecutiveUniformRuns > 0) {
+    tips.push(
+      `Terdapat ${metrics.consecutiveUniformRuns} deret 3 kalimat berurutan yang panjangnya hampir sama (selisih ≤5 kata). Sisipkan 1 kalimat ≤6 kata (Lever 2).`
+    );
+  }
+  if (metrics.semicolonCount >= 2 || metrics.midColonCount >= 2) {
+    tips.push(
+      `Kurangi titik koma (${metrics.semicolonCount}x) dan titik dua tengah kalimat (${metrics.midColonCount}x) — ganti dengan titik (Lever 8).`
     );
   }
   if (metrics.paragraphCv > 0 && metrics.paragraphCv < 0.18) {
@@ -314,7 +329,7 @@ function buildSynthesizerSystemPrompt(
   preserveOpening: boolean
 ): string {
   const styleBlock = hasStyleSample
-    ? `\n- JANGKAR GAYA PENULIS (Few-Shot): Ikuti irama kalimat, pilihan kata kerja, panjang paragraf, dan tingkat formalitas dari contoh tulisan asli pengguna.`
+    ? `\n- DISTILASI PROFIL PENULIS (HyPerAlign, arXiv:2505.00038): Sebelum menyunting, simpulkan dalam pikiranmu 3 hipotesis gaya dari contoh asli pengguna: (a) irama & panjang kalimat, (b) preferensi kata kerja/diksi, (c) hal yang dihindari penulis. Terapkan pada hasil edit.`
     : "";
   const openingBlock = preserveOpening
     ? `\n- PERTAHANKAN PEMBUKA (+Snippet): Jaga kalimat pertama dari teks asli tetap utuh agar transisi suara terasa alami.`
@@ -329,7 +344,7 @@ PRINSIP PENULISAN TARGET (Riset Forensik 2025–2026):
 3. Posisi analitis tegas: sampaikan bobot argumen yang sebenarnya daripada menyamakan semua sisi secara netral (hindari hedging berlebihan seperti laporan AI, Abdulhai et al. 2026).
 4. Ritme manusia bervariasi: padukan kalimat pendek tajam (3–7 kata) dengan penjelasan panjang (17–28 kata), variasi panjang paragraf mengikuti bobot ide, dan sesekali pakai sisipan dalam kurung (...) untuk keterangan tambahan yang relevan.
 5. Transisi langsung: biarkan urutan logika sebab–akibat menghubungkan kalimat secara alami melalui pemisahan kalimat tegas atau pengulangan konsep inti.
-6. Integritas fakta 100%: salin PERSIS semua sitasi dalam kurung, nama orang, tahun, angka, dan kesimpulan penulis.${styleBlock}${openingBlock}
+6. Strip RLHF voice (harshaneel/humanize Lever 9) & akurasi mutlak (anti-ai-slop-writing): buang nada "asisten ramah" dan trade-off berimbang yang tidak diminta; normalkan titik koma (;) dan titik dua (:) tengah kalimat menjadi titik/kalimat utuh; DILARANG mengarang statistik, kutipan, atau anekdot fiktif; salin PERSIS semua sitasi, nama, tahun, dan angka.${styleBlock}${openingBlock}
 
 OUTPUT:
 Kembalikan HANYA teks final tanpa pengantar, tanpa judul, dan tanpa tanda kutip pembungkus.`.trim();
@@ -408,6 +423,16 @@ export async function runSynthesizerRewrite(
   if (input.metrics.causalStackCount >= 2) {
     styleTargets.push(
       `Pecah rangkaian sebab–akibat panjang (${input.metrics.causalStackCount}x) agar lebih langsung.`
+    );
+  }
+  if (input.metrics.consecutiveUniformRuns > 0) {
+    styleTargets.push(
+      `Ada ${input.metrics.consecutiveUniformRuns} deret 3 kalimat berurutan yang panjangnya nyaris sama (≤5 kata selisih, Lever 2). Pecah salah satunya menjadi ≤6 kata.`
+    );
+  }
+  if (input.metrics.semicolonCount >= 2 || input.metrics.midColonCount >= 2) {
+    styleTargets.push(
+      `Ganti titik koma (${input.metrics.semicolonCount}x) dan titik dua tengah klausa (${input.metrics.midColonCount}x) menjadi titik atau kalimat lengkap (Lever 8).`
     );
   }
   if (input.metrics.excessPairHits.length > 0) {

@@ -1,4 +1,4 @@
-// Lightweight zero-dependency regression & consistency check for Humanizer Audit v3.2
+// Lightweight zero-dependency regression & consistency check for Humanizer Audit v4.0
 // Run with: node scripts/verify-core.mjs
 import fs from "node:fs";
 import path from "node:path";
@@ -8,7 +8,7 @@ const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
 
 // 1. Version consistency
 const pkg = JSON.parse(read("package.json"));
-if (pkg.version !== "3.2.0") throw new Error(`Expected package.json 3.2.0, got ${pkg.version}`);
+if (pkg.version !== "4.0.0") throw new Error(`Expected package.json 4.0.0, got ${pkg.version}`);
 
 // 2. Sanitizer: 47 unique confusable pairs (Shill & Nandi 2026)
 const san = read("src/lib/text-sanitizer.ts");
@@ -31,31 +31,47 @@ if (!probe.includes("dna_gpt_blackbox") || !probe.includes("actualContinuation")
   throw new Error("logprob-probe.ts missing real DNA-GPT actualContinuation overlap check");
 }
 
-// 5. Verify segment bar colors follow seg.label (not hardcoded thresholds)
+// 5. Verify v4.0 harshaneel/humanize & jalaalrd/anti-ai-slop-writing integration
+const heur = read("src/lib/heuristics.ts");
+for (const sym of [
+  "estimateIndonesianSyllables",
+  "indonesianParticleRate",
+  "EXCESS_PAIRS",
+  "detectHumanizerArtifacts",
+  "semicolonCount",
+  "midColonCount",
+  "exclamationCount",
+  "ellipsisCount",
+  "hashtagStackCount",
+  "consecutiveUniformRuns",
+  "unparalleled",
+  "cornerstone",
+]) {
+  if (!heur.includes(sym)) throw new Error(`heuristics.ts missing ${sym}`);
+}
+
+const score = read("src/lib/scoring.ts");
+if (!score.includes("aiEditedFraction")) throw new Error("scoring.ts missing aiEditedFraction");
+
+const rew = read("src/lib/rewriter.ts");
+for (const sym of ["normalizeFactToken", "punctPenalty", "HyPerAlign", "anti-ai-slop-writing"]) {
+  if (!rew.includes(sym)) throw new Error(`rewriter.ts missing ${sym}`);
+}
+
 const aw = read("src/components/AuditWorkspace.tsx");
 if (!aw.includes('seg.label === "Pola AI"')) {
   throw new Error("AuditWorkspace.tsx segment bar color not bound to seg.label");
 }
-if (aw.includes("Laporan Humanizer Audit v2")) {
-  throw new Error("AuditWorkspace.tsx Markdown export still references v2");
+if (!aw.includes("Laporan Humanizer Audit v4.0")) {
+  throw new Error("AuditWorkspace.tsx Markdown export not updated to v4.0");
+}
+if (!aw.includes("aiEditedFraction")) {
+  throw new Error("AuditWorkspace.tsx missing aiEditedFraction display");
 }
 
-// 6. Verify AboutModal updated to v3.2
 const about = read("src/components/AboutModal.tsx");
-if (!about.includes("Humanizer Audit v3.2")) {
-  throw new Error("AboutModal.tsx not updated to v3.2");
+for (const sym of ["Humanizer Audit v4.0", "harshaneel/humanize", "jalaalrd/anti-ai-slop-writing"]) {
+  if (!about.includes(sym)) throw new Error(`AboutModal.tsx missing ${sym}`);
 }
 
-// 7. Verify Indonesian syllable counter & particle rate wired
-const heur = read("src/lib/heuristics.ts");
-for (const sym of ["estimateIndonesianSyllables", "indonesianParticleRate", "EXCESS_PAIRS", "detectHumanizerArtifacts"]) {
-  if (!heur.includes(sym)) throw new Error(`heuristics.ts missing ${sym}`);
-}
-
-// 8. Verify resilient fact normalization in rewriter
-const rew = read("src/lib/rewriter.ts");
-if (!rew.includes("normalizeFactToken")) {
-  throw new Error("rewriter.ts missing normalizeFactToken");
-}
-
-console.log("ALL HUMANIZER AUDIT v3.2 CHECKS PASSED (47 confusables, DNA-GPT, ID calibration, UI sync).");
+console.log("ALL HUMANIZER AUDIT v4.0 CHECKS PASSED (47 confusables, DNA-GPT, harshaneel/humanize, anti-ai-slop-writing).");

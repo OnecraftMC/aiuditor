@@ -11,6 +11,14 @@ export type SensitivityMode = "ekstra_aman" | "standar" | "agresif";
 
 export type Classification = "Human" | "Mixed" | "AI";
 
+// 5-tier authorship estimate from harshaneel/humanize (ai-check skill)
+export type AiEditedFraction =
+  | "Pure human"
+  | "Lightly AI-assisted"
+  | "Mixed authorship"
+  | "Heavily AI-edited"
+  | "Pure AI";
+
 export type ConfidenceLevel = "Rendah" | "Sedang" | "Tinggi";
 
 export interface HumanizerPattern {
@@ -134,6 +142,13 @@ export interface HeuristicMetrics {
   excessPairHits: string[]; // Kousha & Thelwall 2025/2026 excess vocabulary co-occurrence pairs
   humanizerArtifactScore: number; // 0-100 local paraphrase/bypasser artifact score (DAMAGE 2025)
   humanizerArtifacts: string[]; // detected local artifacts (punctuation anomalies, choppy bursts, etc.)
+  // v4.0 signals from harshaneel/humanize (Lever 2 & 8) & jalaalrd/anti-ai-slop-writing
+  semicolonCount: number; // independent-clause semicolons
+  midColonCount: number; // mid-sentence clause-injector colons
+  exclamationCount: number; // exclamation mark spam check
+  ellipsisCount: number; // ellipsis abuse check
+  hashtagStackCount: number; // >=3 consecutive hashtags
+  consecutiveUniformRuns: number; // runs of 3 consecutive sentences within 5 words of each other
   proseFilteredRatio: number; // fraction of input kept after excluding headers/lists/tables/code
   categoryScores: CategoryScore[];
   segments: SegmentScore[];
@@ -187,6 +202,7 @@ export interface AuditResponse {
   maskedLowScore: boolean;
   sensitivity: SensitivityMode;
   classification: Classification; // Human / Mixed / AI
+  aiEditedFraction: AiEditedFraction; // 5-tier estimate (harshaneel/humanize ai-check)
   confidenceLevel: ConfidenceLevel;
   riskLevel: "Rendah" | "Sedang" | "Tinggi";
   riskSummary: string;
