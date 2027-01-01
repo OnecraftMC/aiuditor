@@ -6,7 +6,8 @@ export type RegisterMode = "Akademik" | "Profesional" | "Santai/Blog" | "Bebas";
 
 export type LanguageMode = "auto" | "id" | "en";
 
-export type SensitivityMode = "agresif" | "standar";
+// 3-tier operating points aligned with Copyleaks V11 (Extra Safe / Balanced / Extra Sensitive)
+export type SensitivityMode = "ekstra_aman" | "standar" | "agresif";
 
 export type Classification = "Human" | "Mixed" | "AI";
 
@@ -61,7 +62,7 @@ export interface CategoryScore {
 
 export interface ObfuscationReport {
   hasObfuscation: boolean;
-  obfuscationRiskScore: number; // 0-100
+  obfuscationRiskScore: number; // 0-100 (kept strictly separate from AI style score per Shill & Nandi 2026)
   zeroWidthCount: number;
   homoglyphCount: number;
   softHyphenCount: number;
@@ -83,6 +84,19 @@ export interface SegmentScore {
   hitCount: number;
   label: "Alami" | "Campuran" | "Pola AI";
   preview: string;
+  sentenceRange?: string; // e.g. "Kalimat 1–7" (Turnitin-style overlapping windows)
+}
+
+export interface LogprobProbeMetrics {
+  available: boolean;
+  mode: "dna_gpt_blackbox";
+  modelId: string;
+  tokenCount: number;
+  dnaOverlapScore: number; // 0-100 weighted 3-gram & 4-gram overlap vs actual continuation
+  matchedNgrams: number;
+  overlap3Pct: number;
+  overlap4Pct: number;
+  note: string;
 }
 
 export interface HeuristicMetrics {
@@ -108,6 +122,19 @@ export interface HeuristicMetrics {
   peNPrefixCount: number; // ID nominalization peN- (Hidayat et al., 2026)
   namunPivotCount: number; // recurring "namun" pivot (Hidayat et al., 2026)
   causalStackCount: number; // karena/sehingga/akibatnya stacking (BAHTERASIA)
+  // v3.0 research-grounded stylometric & forensic signals
+  questionMarkRate: number; // question marks per 100 words (Liu 2026: drops 92% under AI collapse)
+  parentheticalRate: number; // parentheticals per 100 words (Liu 2026: drops 56.8%)
+  shortWordRatio: number; // share of tokens <= 5 letters (AI ~47% vs human ~64%)
+  avgWordLength: number; // mean chars per word (Paneru 2026)
+  contractionRate: number; // EN contractions per 100 words (Paneru 2026)
+  indonesianParticleRate: number; // ID casual discourse particles per 100 words (sih/kok/deh/aja/dll.)
+  fleschReadingEase: number; // Flesch Reading Ease proxy (Paneru 2026: AI ~14.1 vs human ~46.1)
+  paragraphCv: number; // CV of paragraph word counts (uniformity detector)
+  excessPairHits: string[]; // Kousha & Thelwall 2025/2026 excess vocabulary co-occurrence pairs
+  humanizerArtifactScore: number; // 0-100 local paraphrase/bypasser artifact score (DAMAGE 2025)
+  humanizerArtifacts: string[]; // detected local artifacts (punctuation anomalies, choppy bursts, etc.)
+  proseFilteredRatio: number; // fraction of input kept after excluding headers/lists/tables/code
   categoryScores: CategoryScore[];
   segments: SegmentScore[];
 }
@@ -156,7 +183,7 @@ export interface RewriteVerification {
 
 export interface AuditResponse {
   finalAiPercentage: number; // 0-100 calibrated hybrid score
-  displayScore: string; // e.g. "62%" or "*%" when masked (1-19% in standar mode)
+  displayScore: string; // e.g. "62%" or "*%" when masked (1-19% in ekstra_aman/standar mode)
   maskedLowScore: boolean;
   sensitivity: SensitivityMode;
   classification: Classification; // Human / Mixed / AI
@@ -166,6 +193,10 @@ export interface AuditResponse {
   registerUsed: RegisterMode;
   warnings: string[];
   obfuscation: ObfuscationReport;
+  paraphraseSuspected: boolean;
+  paraphraseReason: string;
+  shortTextWarning: boolean;
+  logprobMetrics?: LogprobProbeMetrics | null;
   segments: SegmentScore[];
   scoringBreakdown: {
     heuristicScore: number;
@@ -199,6 +230,7 @@ export interface EnvStatus {
 export type AuditProgressStepId =
   | "sanitize"
   | "heuristics"
+  | "logprobs"
   | "auditors"
   | "scoring"
   | "rewrite"

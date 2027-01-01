@@ -1,24 +1,29 @@
-# Humanizer Audit v2.0
+# Humanizer Audit v3.0
 
 > **app by hapis** · GitHub: [OnecraftMC](https://github.com/OnecraftMC)
 
-Aplikasi web **Next.js 14** siap deploy ke **Vercel** untuk mendeteksi indikasi teks AI secara terstruktur menggunakan arsitektur hybrid 4-lapis (berbasis `blader/humanizer` v5.0.2 dan riset forensik teks AI 2026):
+Aplikasi web **Next.js 14** siap deploy ke **Vercel** untuk mendeteksi indikasi teks generatif AI, pola parafrasa/humanizer, dan obfuskasi karakter secara terstruktur dengan arsitektur hibrida berbasis riset forensik teks AI 2019–2026:
 
 1. **Lapis 1 — Sanitasi & Anti-Bypasser (`src/lib/text-sanitizer.ts`):**
-   - Mendeteksi & menormalisasi *zero-width space* (`U+200B`–`U+200D`, `U+FEFF`, `U+2060`), *homoglyph* Unicode (Sirilik/Yunani → Latin), kontrol *bidi*, dan *soft hyphen* sebelum dianalisis.
-2. **Lapis 2 — Stilometri 2026 & Sliding Window (`src/lib/heuristics.ts`):**
-   - Menghitung `CV` panjang kalimat, parameter **Goh–Barabási ($B$)**, `TTR`, `MTLD`, **Shannon Word Entropy**, rasio *content/function words*, ko-okurensi kategori, serta sinyal korpus Indonesia (**Hidayat et al. 2026**, **Juzek 34 bahasa 2026**, **BAHTERASIA**).
-   - Analisis **overlapping sliding window (~200 kata, stride 100 kata)** untuk mendeteksi teks campuran manusia dan AI (*Mixed*).
-3. **Lapis 3 — 3 AI Auditor Paralel (`src/lib/auditor-prompts.ts`):**
-   - **Auditor 1: Structural Skeptic** (`AI_MODEL_1`) — Kategori A & B (Staging & Rhythm) + sinyal struktur Indonesia.
-   - **Auditor 2: Rhetoric Analyst** (`AI_MODEL_2`) — Kategori C & D (Inflation & Formatting) + *excess vocabulary* & deteksi sinonim canggung (*humanizer*).
-   - **Auditor 3: Voice Coach** (`AI_MODEL_3`) — Kategori E & F (Leftovers & Audience Fit) + konsistensi register & *rewrite human-centric*.
-4. **Lapis 4 — Kalibrasi Skoring 3-Kelas (`src/lib/scoring.ts`):**
-   - Klasifikasi **`Human` / `Mixed` / `AI`**, level keyakinan (`Rendah` / `Sedang` / `Tinggi`), bobot adaptif per panjang teks & ketersediaan auditor, koreksi konservatif untuk register `Akademik`/`Profesional`, serta penyamaran **`*%`** untuk indikasi rendah (1–19%).
+   - Menggunakan **tabel kurasi 47 pasangan *confusables*** (Sirilik & Yunani → Latin) serta normalisasi `NFKC`, penghapusan *zero-width space* (`U+200B`–`U+200D`, `U+FEFF`, `U+2060`), kontrol *bidi*, *soft hyphen*, dan spasi Unicode non-standar (berbasis **SilverSpeak 2025** & **Shill & Nandi 2026, arXiv:2610.18151v1**).
+   - Skor risiko obfuskasi **dipisahkan** dari skor gaya AI agar teks manusia yang tersisipi karakter tersembunyi tidak otomatis dituduh AI.
+2. **Lapis 2 — Stilometri Riset 2026 & Segmentasi 6-Kalimat (`src/lib/heuristics.ts`):**
+   - Filter prosa kontinu ala Turnitin `AIW` (mengabaikan heading, tabel, blok kode, dan daftar poin pendek).
+   - Segmentasi **overlapping sliding window 6 kalimat (stride 3)** untuk teks panjang (fallback ~200 kata untuk teks pendek).
+   - Sinyal *excess vocabulary* & **ko-okurensi pasangan** (**Kobak et al. 2025**, **Liang et al. 2024**, **Kousha & Thelwall 2025/2026**, **Juzek 34 bahasa incl. Indonesia 2026**).
+   - Indikator *Deep Syntax* (**Liu 2026**: tanda tanya, parentetikal, kata ≤5 huruf), *Flesch Reading Ease*, rasio kontraksi (**Paneru 2026**), `paragraphCv`, serta deteksi artefak lokal *humanizer/bypasser* (**DAMAGE 2025**).
+3. **Lapis 3 — Proksi *Log-Probability* Opsional & 3 AI Auditor Paralel (`src/lib/logprob-probe.ts`, `src/lib/auditor-prompts.ts`):**
+   - Jika endpoint API mendukung `logprobs`, modul `logprob-probe.ts` menghitung proksi *log-perplexity*, entropi token, dan pita distribusi **GLTR** (Top-10 / Top-100 / Top-1.000 / Tail); jika tidak didukung, otomatis dilewati tanpa error.
+   - **Auditor 1 (Structural Skeptic):** Pola A & B + uji *paragraph-reshuffle immunity* (`avoid-ai-writing`) & *deep syntax*.
+   - **Auditor 2 (Rhetoric & Humanizer Analyst):** Pola C & D + *excess vocabulary* + artefak bypasser/sinonim canggung (**DAMAGE 2025**).
+   - **Auditor 3 (Voice Coach):** Pola E & F + deteksi bias netralitas/hedging berlebih (**Abdulhai et al. 2026**) + revisi *human-centric*.
+4. **Lapis 4 — Kalibrasi Skoring 3-Tier (`src/lib/scoring.ts`):**
+   - 3 mode sensitivitas selaras **Copyleaks V11**: **`Ekstra Aman`** (FPR rendah), **`Standar`** (seimbang), dan **`Agresif`** (ketat terhadap bypasser).
+   - Klasifikasi **`Human` / `Mixed` / `AI`**, konsolidasi flag **`paraphraseSuspected`**, peringatan otomatis **teks pendek (<300 kata)**, serta penyamaran **`*%`** (1%–19%) pada mode `Ekstra Aman`/`Standar`.
 
 ## Deploy ke Vercel
 
-1. Upload/push isi folder `humanizer-audit` ke repository GitHub Anda.
+1. Upload/push isi folder ini ke repository GitHub Anda.
 2. Import repository di [Vercel](https://vercel.com/new).
 3. Tambahkan Environment Variables di **Project Settings → Environment Variables**:
 
@@ -53,4 +58,4 @@ Buka `http://localhost:3000`.
 ## Credit
 
 - **app by hapis** — [https://github.com/OnecraftMC](https://github.com/OnecraftMC)
-- Katalog pola gaya tulis berbasis `blader/humanizer` v5.0.2
+- Katalog pola gaya tulis berbasis `blader/humanizer` v5.0.2 & literatur forensik teks AI 2019–2026.

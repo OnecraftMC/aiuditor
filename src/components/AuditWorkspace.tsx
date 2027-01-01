@@ -41,6 +41,8 @@ export function AuditWorkspace() {
   const [register, setRegister] = useState<RegisterMode>("Akademik");
   const [language, setLanguage] = useState<LanguageMode>("auto");
   const [sensitivity, setSensitivity] = useState<SensitivityMode>("agresif");
+  const [styleSample, setStyleSample] = useState("");
+  const [preserveOpening, setPreserveOpening] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
   const [isParsingFile, setIsParsingFile] = useState(false);
 
@@ -114,7 +116,7 @@ export function AuditWorkspace() {
       const res = await fetch("/api/audit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, register, language, sensitivity }),
+        body: JSON.stringify({ text, register, language, sensitivity, styleSample: styleSample.trim() || undefined, preserveOpening }),
       });
 
       const contentType = res.headers.get("content-type") || "";
@@ -238,7 +240,8 @@ export function AuditWorkspace() {
       const rvMd = rv
         ? `\n## Uji Verifikasi Versi Perbaikan\n- **Status Kebersihan:** ${rv.cleanVerdict} (${rv.method}, ${rv.iterationsUsed} iterasi)\n- **Skor Sebelum → Sesudah:** ${rv.originalScore}% → ${rv.rewriteScore}% (${rv.scoreDelta > 0 ? "+" : ""}${rv.scoreDelta} poin, kelas: ${rv.rewriteClassification})\n- **CV Panjang Kalimat:** ${rv.beforeMetrics.cvSentenceLength.toFixed(2)} → ${rv.afterMetrics.cvSentenceLength.toFixed(2)}\n- **Goh–Barabási (B):** ${rv.beforeMetrics.burstinessB.toFixed(2)} → ${rv.afterMetrics.burstinessB.toFixed(2)}\n- **Klise Tersisa:** ${rv.remainingCliches.length > 0 ? rv.remainingCliches.join(", ") : "Tidak ada"}\n- **Keutuhan Sitasi & Angka:** ${rv.factCheck.preservedCount}/${rv.factCheck.totalFacts} utuh${rv.factCheck.missingFacts.length > 0 ? ` (hilang: ${rv.factCheck.missingFacts.join(", ")})` : ""}\n- **Konsensus Re-Audit 3 LLM:** ${rv.reauditConsensusScore ?? "N/A"}%\n`
         : "";
-      content = `# Laporan Humanizer Audit v2\n> app by hapis · https://github.com/OnecraftMC · blader/humanizer v5.0.2 + Riset Forensik 2026\n\n- **Mode Sensitivitas:** ${result.sensitivity}\n- **Klasifikasi:** ${result.classification} (${result.displayScore} · risiko ${result.riskLevel})\n- **Keyakinan:** ${result.confidenceLevel}\n- **Register:** ${result.registerUsed} (koreksi ${result.scoringBreakdown.registerAdjustment})\n- **Stilometri & Heuristik:** ${result.scoringBreakdown.heuristicScore}% (bobot ${Math.round(result.scoringBreakdown.heuristicWeight * 100)}%)\n- **Konsensus Auditor:** ${result.scoringBreakdown.auditorConsensusScore ?? "N/A"}% (bobot ${Math.round(result.scoringBreakdown.auditorWeight * 100)}%)\n- **Sanitasi / Anti-Bypasser:** ${result.obfuscation.summary}\n\n## Metrik Stilometri\n- CV panjang kalimat: ${result.heuristics.cvSentenceLength.toFixed(3)}\n- Goh–Barabási (B): ${result.heuristics.burstinessB.toFixed(3)}\n- TTR: ${result.heuristics.ttr.toFixed(3)}\n- MTLD: ${result.heuristics.mtld.toFixed(1)}\n- Shannon Word Entropy: ${result.heuristics.wordEntropyBits.toFixed(3)} bits\n- Rasio Content/Function: ${result.heuristics.contentFunctionRatio.toFixed(2)}\n- Sinyal ID (peN-...-an / namun / kausal): ${result.heuristics.peNPrefixCount} / ${result.heuristics.namunPivotCount} / ${result.heuristics.causalStackCount}\n\n## Peta Segmen\n${segmentsMd}\n\n## Peringatan Kalibrasi\n${warningsMd || "- Tidak ada peringatan."}\n\n## Temuan\n${findingsMd || "Tidak ada temuan signifikan."}\n\n## Versi Perbaikan\n${result.combinedRewrite || "(Belum tersedia — pastikan 3 env model sudah diatur di Vercel)"}\n${rvMd}`;
+      const dnaMd = result.logprobMetrics?.available ? `\n- DNA-GPT Black-Box Overlap: ${result.logprobMetrics.dnaOverlapScore}% (3-gram ${result.logprobMetrics.overlap3Pct}%, 4-gram ${result.logprobMetrics.overlap4Pct}%, ${result.logprobMetrics.matchedNgrams} kecocokan)` : "";
+      content = `# Laporan Humanizer Audit v3.2\n> app by hapis · https://github.com/OnecraftMC · blader/humanizer v5.0.2 + Riset Forensik 2019–2026\n\n- **Mode Sensitivitas:** ${result.sensitivity}\n- **Klasifikasi:** ${result.classification} (${result.displayScore} · risiko ${result.riskLevel})\n- **Indikasi Humanizer/Parafrasa:** ${result.paraphraseSuspected ? `Ya (${result.paraphraseReason || "terdeteksi artefak"})` : "Tidak"}\n- **Keyakinan:** ${result.confidenceLevel}${result.shortTextWarning ? " (Peringatan: teks <300 kata)" : ""}\n- **Register:** ${result.registerUsed} (koreksi ${result.scoringBreakdown.registerAdjustment})\n- **Stilometri & Heuristik:** ${result.scoringBreakdown.heuristicScore}% (bobot ${Math.round(result.scoringBreakdown.heuristicWeight * 100)}%)\n- **Konsensus Auditor:** ${result.scoringBreakdown.auditorConsensusScore ?? "N/A"}% (bobot ${Math.round(result.scoringBreakdown.auditorWeight * 100)}%)\n- **Sanitasi / Anti-Bypasser:** ${result.obfuscation.summary}\n\n## Metrik Stilometri & Forensik v3.2\n- CV panjang kalimat: ${result.heuristics.cvSentenceLength.toFixed(3)} · CV paragraf: ${result.heuristics.paragraphCv.toFixed(3)}\n- Goh–Barabási (B): ${result.heuristics.burstinessB.toFixed(3)}\n- TTR: ${result.heuristics.ttr.toFixed(3)} · MTLD: ${result.heuristics.mtld.toFixed(1)}\n- Shannon Word Entropy: ${result.heuristics.wordEntropyBits.toFixed(3)} bits\n- Deep Syntax (?/100k · kurung/100k): ${result.heuristics.questionMarkRate.toFixed(2)} · ${result.heuristics.parentheticalRate.toFixed(2)}\n- Flesch Reading Ease: ${result.heuristics.fleschReadingEase.toFixed(1)} · Kata ≤5 hrf: ${Math.round(result.heuristics.shortWordRatio * 100)}%\n- Kontraksi EN / Partikel ID: ${result.heuristics.contractionRate.toFixed(2)} / ${result.heuristics.indonesianParticleRate.toFixed(2)} per 100 kata\n- Artefak Humanizer Lokal: ${result.heuristics.humanizerArtifactScore}/100 · Pasangan berlebih: ${result.heuristics.excessPairHits.join(", ") || "tidak ada"}\n- Sinyal ID (peN-...-an / namun / kausal): ${result.heuristics.peNPrefixCount} / ${result.heuristics.namunPivotCount} / ${result.heuristics.causalStackCount}${dnaMd}\n\n## Peta Segmen\n${segmentsMd}\n\n## Peringatan Kalibrasi\n${warningsMd || "- Tidak ada peringatan."}\n\n## Temuan\n${findingsMd || "Tidak ada temuan signifikan."}\n\n## Versi Perbaikan\n${result.combinedRewrite || "(Belum tersedia — pastikan 3 env model sudah diatur di Vercel)"}\n${rvMd}`;
       mime = "text/markdown";
     }
 
@@ -399,11 +402,14 @@ export function AuditWorkspace() {
                     className={`rounded-lg border px-2 py-1 text-xs font-semibold focus:outline-none ${
                       sensitivity === "agresif"
                         ? "border-rose-300 bg-rose-50 text-rose-700"
+                        : sensitivity === "ekstra_aman"
+                        ? "border-emerald-300 bg-emerald-50 text-emerald-800"
                         : "border-border bg-[#FCFBFA] text-ink focus:border-emerald"
                     }`}
                   >
-                    <option value="agresif">Agresif (Default)</option>
-                    <option value="standar">Standar</option>
+                    <option value="ekstra_aman">Ekstra Aman (FPR Rendah)</option>
+                    <option value="standar">Standar (Seimbang)</option>
+                    <option value="agresif">Agresif (Ketat)</option>
                   </select>
                 </label>
               </div>
@@ -412,6 +418,31 @@ export function AuditWorkspace() {
                 {wordCount} kata · {charCount.toLocaleString("id-ID")} karakter
               </span>
             </div>
+
+            <details className="rounded-lg border border-border/80 bg-[#F9F8F5] px-3 py-2 text-xs">
+              <summary className="cursor-pointer font-medium text-ink select-none">
+                Jangkar Gaya Penulis (Opsional · Few-Shot Style Transfer)
+              </summary>
+              <div className="mt-2.5 space-y-2">
+                <textarea
+                  value={styleSample}
+                  onChange={(e) => setStyleSample(e.target.value)}
+                  rows={3}
+                  maxLength={1800}
+                  placeholder="Tempel 1–2 paragraf contoh tulisan aslimu (topik bebas). Synthesizer akan mengikuti irama kalimat dan gaya bahasamu tanpa meniru klise AI."
+                  className="w-full rounded-lg border border-border bg-white px-2.5 py-2 text-xs text-ink placeholder:text-muted/70 focus:border-emerald focus:outline-none"
+                />
+                <label className="flex items-center gap-2 text-[11px] text-muted cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={preserveOpening}
+                    onChange={(e) => setPreserveOpening(e.target.checked)}
+                    className="rounded border-border text-emerald focus:ring-emerald"
+                  />
+                  Pertahankan kalimat pembuka asli penulis (+Snippet)
+                </label>
+              </div>
+            </details>
 
             {fileName && (
               <div className="flex items-center justify-between gap-2 rounded-lg bg-emerald-soft border border-emerald/20 px-3 py-1.5 text-xs text-emerald-dark">
@@ -707,12 +738,85 @@ export function AuditWorkspace() {
                   </div>
                 </div>
 
+                {/* Forensic Research Signals v3.0 */}
+                <div className="pt-4 border-t border-border space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-ink">
+                      Sinyal Forensik Riset (Deep Syntax &amp; Humanizer)
+                    </h3>
+                    {result.paraphraseSuspected && (
+                      <span className="inline-flex items-center rounded-full border border-rose-300 bg-rose-50 px-2.5 py-0.5 text-[11px] font-semibold text-rose-700">
+                        Terindikasi Humanizer / Parafrasa
+                      </span>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div className="rounded-lg border border-border/80 bg-[#F9F8F5] px-3 py-2">
+                      <p className="text-[11px] text-muted">Deep Syntax (?/100k)</p>
+                      <p className="text-sm font-semibold text-ink mt-0.5">
+                        {result.heuristics.questionMarkRate.toFixed(1)} · Kurung {result.heuristics.parentheticalRate.toFixed(1)}
+                      </p>
+                      <p className="text-[10px] text-muted mt-0.5">Liu 2026</p>
+                    </div>
+                    <div className="rounded-lg border border-border/80 bg-[#F9F8F5] px-3 py-2">
+                      <p className="text-[11px] text-muted">Flesch Reading Ease</p>
+                      <p className="text-sm font-semibold text-ink mt-0.5">
+                        {result.heuristics.fleschReadingEase.toFixed(1)}
+                      </p>
+                      <p className="text-[10px] text-muted mt-0.5">
+                        Kata ≤5 hrf: {Math.round(result.heuristics.shortWordRatio * 100)}%
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-border/80 bg-[#F9F8F5] px-3 py-2">
+                      <p className="text-[11px] text-muted">CV Paragraf</p>
+                      <p className="text-sm font-semibold text-ink mt-0.5">
+                        {result.heuristics.paragraphCv > 0 ? result.heuristics.paragraphCv.toFixed(2) : "—"}
+                      </p>
+                      <p className="text-[10px] text-muted mt-0.5">
+                        {result.detectedLanguage === "id"
+                          ? `Partikel ID: ${result.heuristics.indonesianParticleRate.toFixed(1)}`
+                          : `Kontraksi EN: ${result.heuristics.contractionRate.toFixed(1)}`}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-border/80 bg-[#F9F8F5] px-3 py-2">
+                      <p className="text-[11px] text-muted">Artefak Humanizer</p>
+                      <p className={`text-sm font-semibold mt-0.5 ${result.heuristics.humanizerArtifactScore >= 24 ? "text-rose-700" : "text-ink"}`}>
+                        {result.heuristics.humanizerArtifactScore}/100
+                      </p>
+                      <p className="text-[10px] text-muted mt-0.5">
+                        Pasangan berlebih: {result.heuristics.excessPairHits.length}
+                      </p>
+                    </div>
+                  </div>
+                  {result.logprobMetrics?.available && (
+                    <div className="rounded-lg border border-border/80 bg-[#F9F8F5] px-3 py-2 space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <span className="font-medium text-ink">
+                          DNA-GPT Black-Box Divergence ({result.logprobMetrics.modelId})
+                        </span>
+                        <span className="font-semibold text-ink">
+                          Irisan {result.logprobMetrics.dnaOverlapScore}%
+                        </span>
+                      </div>
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-[#ECEAE3]">
+                        <div
+                          className={result.logprobMetrics.dnaOverlapScore >= 30 ? "h-full bg-crimson" : result.logprobMetrics.dnaOverlapScore >= 12 ? "h-full bg-amber" : "h-full bg-emerald"}
+                          style={{ width: `${Math.min(100, result.logprobMetrics.dnaOverlapScore)}%` }}
+                        />
+                      </div>
+                      <p className="text-[10px] text-muted">
+                        3-gram: {result.logprobMetrics.overlap3Pct}% · 4-gram: {result.logprobMetrics.overlap4Pct}% ({result.logprobMetrics.matchedNgrams} kecocokan n-gram terhadap lanjutan asli pengguna)
+                      </p>
+                    </div>
+                  )}
+                </div>
+
                 {/* Sliding Window Segment Map */}
                 {result.segments.length > 0 && (
                   <div className="pt-4 border-t border-border space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-sm font-semibold text-ink">
-                        Peta Segmen (Sliding Window ~200 kata)
+                        Peta Segmen (Sliding Window 6 kalimat / ~200 kata)
                       </h3>
                       <span className="text-[11px] text-muted">
                         {result.segments.length} segmen
@@ -722,9 +826,9 @@ export function AuditWorkspace() {
                     <div className="space-y-2">
                       {result.segments.map((seg) => {
                         const barColor =
-                          seg.score >= 60
+                          seg.label === "Pola AI"
                             ? "bg-crimson"
-                            : seg.score >= 30
+                            : seg.label === "Campuran"
                             ? "bg-amber"
                             : "bg-emerald";
                         return (
@@ -736,7 +840,7 @@ export function AuditWorkspace() {
                               <span className="font-medium text-ink">
                                 Segmen {seg.index}{" "}
                                 <span className="text-muted font-normal">
-                                  (kata {seg.startWord}–{seg.endWord})
+                                  ({seg.sentenceRange ? `${seg.sentenceRange} · ` : ""}kata {seg.startWord}–{seg.endWord})
                                 </span>
                               </span>
                               <span className="text-muted">

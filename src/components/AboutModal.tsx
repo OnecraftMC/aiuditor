@@ -27,7 +27,7 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
               className="h-10 w-10 rounded-xl border border-border object-cover bg-white shrink-0"
             />
             <div>
-              <h2 className="text-lg font-semibold text-ink">Tentang Humanizer Audit v2</h2>
+              <h2 className="text-lg font-semibold text-ink">Tentang Humanizer Audit v3.2</h2>
               <p className="text-sm font-medium text-emerald mt-0.5">app by hapis</p>
             </div>
           </div>
@@ -42,8 +42,12 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
         </div>
 
         <p className="text-sm text-muted leading-relaxed">
-          <strong className="text-ink">Humanizer Audit v2</strong> memadukan arsitektur
-          deteksi 4-lapis berbasis riset forensik teks AI 2026 dan skill{" "}
+          <strong className="text-ink">Humanizer Audit v3.2</strong> memadukan arsitektur
+          deteksi 4-lapis berbasis riset forensik teks AI 2019–2026, probe{" "}
+          <span className="font-mono text-xs bg-[#F1EFEA] px-1.5 py-0.5 rounded text-ink">
+            DNA-GPT black-box
+          </span>
+          , dan skill{" "}
           <span className="font-mono text-xs bg-[#F1EFEA] px-1.5 py-0.5 rounded text-ink">
             blader/humanizer v5.0.2
           </span>{" "}
@@ -53,24 +57,28 @@ export function AboutModal({ open, onClose }: AboutModalProps) {
         <ul className="space-y-1.5 text-xs text-muted list-disc pl-5 leading-relaxed">
           <li>
             <strong className="text-ink">Lapis 1 (Sanitasi &amp; Anti-Bypasser):</strong>{" "}
-            mendeteksi dan menormalisasi <em>zero-width space</em>, <em>homoglyph</em> Unicode,
-            serta kontrol <em>bidi</em> sebelum analisis.
+            tabel kurasi 47 pasangan <em>confusables</em> (Sirilik/Yunani → Latin), normalisasi{" "}
+            <code>NFKC</code>, serta pembersihan <em>zero-width space</em> dan kontrol{" "}
+            <em>bidi</em> tanpa otomatis menaikkan skor AI (Shill &amp; Nandi 2026).
           </li>
           <li>
-            <strong className="text-ink">Lapis 2 (Stilometri &amp; Sliding Window):</strong>{" "}
-            menghitung <code>CV</code>, Goh–Barabási (<code>B</code>), <code>TTR</code>,{" "}
-            <code>MTLD</code>, <em>Shannon entropy</em>, sinyal korpus Indonesia, serta peta
-            segmen tumpang-tindih (~200 kata).
+            <strong className="text-ink">Lapis 2 (Stilometri &amp; Segmentasi 6-Kalimat):</strong>{" "}
+            filter prosa kontinu ala Turnitin <code>AIW</code>, <code>CV</code>, Goh–Barabási (
+            <code>B</code>), <code>MTLD</code>, <em>Deep Syntax</em> (Liu 2026),{" "}
+            <em>Flesch Reading Ease</em> adaptif ID/EN, partikel wacana Indonesia, ko-okurensi
+            pasangan kata berlebih, dan deteksi artefak humanizer lokal (DAMAGE 2025).
           </li>
           <li>
-            <strong className="text-ink">Lapis 3 (3 AI Auditor Paralel):</strong> menilai
-            ko-okurensi pola, menjaga akurasi terhadap bias ESL/akademik, dan mendeteksi
-            artefak parafraser/humanizer.
+            <strong className="text-ink">Lapis 3 (3 AI Auditor + DNA-GPT):</strong> menilai
+            ko-okurensi pola, uji <em>paragraph-reshuffle</em>, bias netralitas, artefak
+            parafrasa, serta dukungan <em>few-shot style anchor</em> &amp;{" "}
+            <code>+Snippet</code> pada tahap edit bedah.
           </li>
           <li>
-            <strong className="text-ink">Lapis 4 (Kalibrasi 3-Kelas):</strong> keluaran{" "}
-            <code>Human / Mixed / AI</code>, bobot adaptif per panjang &amp; register, serta
-            penyamaran <code>*%</code> untuk indikasi rendah (1–19%).
+            <strong className="text-ink">Lapis 4 (Kalibrasi 3-Tier Copyleaks-style):</strong>{" "}
+            pilihan mode <code>Ekstra Aman</code>, <code>Standar</code>, dan{" "}
+            <code>Agresif</code>; keluaran <code>Human / Mixed / AI</code>; peringatan teks
+            pendek (&lt;300 kata); dan penyamaran <code>*%</code> untuk indikasi 1–19%.
           </li>
         </ul>
 

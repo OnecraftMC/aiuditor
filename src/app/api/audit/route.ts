@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { buildAuditorPrompts } from "@/lib/auditor-prompts";
 import { detectLanguage, runHeuristics } from "@/lib/heuristics";
 import { callAuditor } from "@/lib/llm-client";
+import { probeLogprobs } from "@/lib/logprob-probe";
 import {
   buildManualEditTips,
   checkFactPreservation,
@@ -44,7 +45,12 @@ export async function POST(req: NextRequest) {
     ? body.language
     : "auto";
   const sensitivity: SensitivityMode =
-    body?.sensitivity === "standar" ? "standar" : "agresif";
+    body?.sensitivity === "ekstra_aman" || body?.sensitivity === "standar" || body?.sensitivity === "agresif"
+      ? body.sensitivity
+      : "agresif";
+  const styleSample =
+    typeof body?.styleSample === "string" ? body.styleSample.trim().slice(0, 1800) : "";
+  const preserveOpening = Boolean(body?.preserveOpening);
 
   if (trimmedRaw.length < 20) {
     return NextResponse.json(
@@ -148,6 +154,12 @@ export async function POST(req: NextRequest) {
           percent: 30,
         });
 
+        // Optional zero-shot logprob/GLTR probe (runs in parallel, fails gracefully if unsupported)
+        const probeModelId = modelIds.find(Boolean) || "";
+        const logprobPromise = hasAnyLlm && probeModelId
+          ? probeLogprobs(apiUrl, apiKey, probeModelId, cleanText)
+          : Promise.resolve(null);
+
         let initialCompleted = 0;
         const auditors: AuditorResult[] = await Promise.all(
           promptConfigs.map(async (cfg, idx) => {
@@ -244,6 +256,8 @@ export async function POST(req: NextRequest) {
           let iterationsUsed = 1;
           const synth1 = await runSynthesizerRewrite({
             originalText: cleanText,
+            styleSample,
+            preserveOpening,
             register,
             language,
             detectedLang,
@@ -285,7 +299,7 @@ export async function POST(req: NextRequest) {
             percent: 73,
           });
 
-          let ranked = rankRewriteCandidates(cleanText, candidates, sensitivity);
+          let ranked = rankRewriteCandidates(cleanText, candidates, sensitivity, register, detectedLang);
           let best = ranked[0];
 
           const needsRefine =
@@ -308,6 +322,8 @@ export async function POST(req: NextRequest) {
             const synth2 = await runSynthesizerRewrite({
               originalText: cleanText,
               draftToRefine: best.text,
+              styleSample,
+              preserveOpening,
               register,
               language,
               detectedLang,
@@ -327,7 +343,7 @@ export async function POST(req: NextRequest) {
                 text: synth2.text,
                 source: "synthesizer",
               });
-              ranked = rankRewriteCandidates(cleanText, candidates, sensitivity);
+              ranked = rankRewriteCandidates(cleanText, candidates, sensitivity, register, detectedLang);
               best = ranked[0];
               iterationsUsed = 2;
             }
@@ -515,6 +531,12 @@ export async function POST(req: NextRequest) {
           });
         }
 
+        const logprobWaitMs = Math.max(400, remainingMs() - 1000);
+        const logprobMetrics = await Promise.race([
+          logprobPromise,
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), logprobWaitMs)),
+        ]);
+
         const response = buildAuditResponse(
           detectedLang,
           register,
@@ -523,7 +545,8 @@ export async function POST(req: NextRequest) {
           heuristics,
           auditors,
           rewriteVerification,
-          finalRewriteText || undefined
+          finalRewriteText || undefined,
+          logprobMetrics
         );
 
         emit({

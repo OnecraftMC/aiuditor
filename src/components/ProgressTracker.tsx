@@ -1,7 +1,7 @@
 "use client";
 
 import { CheckCircle2, Circle, Loader2, MinusCircle } from "lucide-react";
-import type { AuditProgressStepId } from "@/lib/types";
+import type { AuditProgressStepId, SensitivityMode } from "@/lib/types";
 
 export interface ProgressStepState {
   id: AuditProgressStepId;
@@ -59,7 +59,7 @@ interface ProgressTrackerProps {
   steps: ProgressStepState[];
   percent: number;
   elapsedSec: number;
-  sensitivity: "agresif" | "standar";
+  sensitivity: SensitivityMode;
 }
 
 export function ProgressTracker({
@@ -79,7 +79,7 @@ export function ProgressTracker({
             </h2>
             <p className="text-[11px] text-muted">
               Progress real-time dari server · Mode{" "}
-              <span className="font-medium text-ink capitalize">{sensitivity}</span>
+              <span className="font-medium text-ink">{sensitivity === "ekstra_aman" ? "Ekstra Aman" : sensitivity === "standar" ? "Standar" : "Agresif"}</span>
             </p>
           </div>
         </div>

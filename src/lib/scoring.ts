@@ -8,6 +8,7 @@ import type {
   Classification,
   ConfidenceLevel,
   HeuristicMetrics,
+  LogprobProbeMetrics,
   ObfuscationReport,
   RegisterMode,
   RewriteVerification,
@@ -41,6 +42,8 @@ export function computeHybridScore(
   segSpread: number;
 } {
   const isAggressive = sensitivity === "agresif";
+  const isExtraSafe = sensitivity === "ekstra_aman";
+
   const activeAuditors = auditors.filter(
     (a) =>
       a.status === "ok" &&
@@ -70,6 +73,17 @@ export function computeHybridScore(
         heuristicWeight = 0.45;
         auditorWeight = 0.55;
       }
+    } else if (isExtraSafe) {
+      if (heuristics.wordCount < 150) {
+        heuristicWeight = 0.2;
+        auditorWeight = 0.8;
+      } else if (heuristics.wordCount < 300) {
+        heuristicWeight = 0.25;
+        auditorWeight = 0.75;
+      } else {
+        heuristicWeight = 0.3;
+        auditorWeight = 0.7;
+      }
     } else {
       if (heuristics.wordCount < 100) {
         heuristicWeight = 0.25;
@@ -85,7 +99,10 @@ export function computeHybridScore(
   }
 
   let registerAdjustment = 0;
-  if (!isAggressive) {
+  if (isExtraSafe) {
+    if (registerUsed === "Akademik") registerAdjustment = -8;
+    else if (registerUsed === "Profesional") registerAdjustment = -5;
+  } else if (!isAggressive) {
     if (registerUsed === "Akademik") registerAdjustment = -4;
     else if (registerUsed === "Profesional") registerAdjustment = -2;
   }
@@ -94,7 +111,6 @@ export function computeHybridScore(
     heuristics.heuristicScore * heuristicWeight +
     (auditorConsensusScore ?? 0) * auditorWeight;
 
-  // In Agresif mode, never let a 0% heuristic dilute LLM consensus (nor let lenient LLM silence high heuristics)
   const baseScore =
     isAggressive && auditorConsensusScore !== null
       ? Math.max(
@@ -116,6 +132,12 @@ export function computeHybridScore(
     if (finalAiPercentage >= 50) {
       classification = "AI";
     } else if (finalAiPercentage >= 18 || (segSpread >= 25 && maxSeg >= 40)) {
+      classification = "Mixed";
+    }
+  } else if (isExtraSafe) {
+    if (finalAiPercentage >= 75) {
+      classification = "AI";
+    } else if (finalAiPercentage >= 42 || (segSpread >= 40 && maxSeg >= 65)) {
       classification = "Mixed";
     }
   } else {
@@ -161,9 +183,12 @@ export function buildAuditResponse(
   heuristics: HeuristicMetrics,
   auditors: AuditorResult[],
   rewriteVerification?: RewriteVerification,
-  overrideRewrite?: string
+  overrideRewrite?: string,
+  logprobMetrics?: LogprobProbeMetrics | null
 ): AuditResponse {
   const isAggressive = sensitivity === "agresif";
+  const isExtraSafe = sensitivity === "ekstra_aman";
+
   const activeAuditors = auditors.filter(
     (a) => a.status === "ok" && typeof a.aiScoreEstimate === "number"
   );
@@ -179,8 +204,8 @@ export function buildAuditResponse(
         activeAuditors.length > 0
           ? clamp(
               Math.round(
-                (hCat?.score ?? 0) * (isAggressive ? 0.45 : 0.35) +
-                  Math.min(100, aScore) * (isAggressive ? 0.55 : 0.65)
+                (hCat?.score ?? 0) * (isAggressive ? 0.45 : isExtraSafe ? 0.3 : 0.35) +
+                  Math.min(100, aScore) * (isAggressive ? 0.55 : isExtraSafe ? 0.7 : 0.65)
               )
             )
           : Math.round(hCat?.score ?? 0);
@@ -204,77 +229,91 @@ export function buildAuditResponse(
     segSpread,
   } = computeHybridScore(heuristics, auditors, registerUsed, sensitivity);
 
-  // Turnitin-style low-confidence masking applies ONLY in Standar mode
+  // Turnitin-style low-confidence masking applies in Ekstra Aman & Standar modes (1-19%)
   const maskedLowScore = !isAggressive && finalAiPercentage >= 1 && finalAiPercentage <= 19;
   const displayScore = maskedLowScore ? "*%" : `${finalAiPercentage}%`;
 
   let confidenceLevel: ConfidenceLevel = "Sedang";
-  if (heuristics.wordCount < 50 || (heuristics.wordCount < 120 && activeAuditors.length === 0)) {
+  if (heuristics.wordCount < 150) {
     confidenceLevel = "Rendah";
-  } else if (heuristics.wordCount >= 300 && activeAuditors.length >= 2) {
+  } else if (heuristics.wordCount >= 300 && activeAuditorCount >= 2) {
     confidenceLevel = "Tinggi";
-  } else if (heuristics.wordCount >= 200 && activeAuditors.length >= 1) {
+  } else if (heuristics.wordCount >= 300 && activeAuditorCount === 0) {
     confidenceLevel = "Sedang";
-  } else if (activeAuditors.length === 0) {
-    confidenceLevel = heuristics.wordCount >= 250 ? "Sedang" : "Rendah";
   }
 
   let riskLevel: AuditResponse["riskLevel"] = "Rendah";
-  let riskSummary = "Gaya tulisan cenderung alami dengan sangat sedikit pola mekanis AI.";
+  let riskSummary = "Teks terasa alami dengan ko-okurensi pola AI yang rendah.";
   if (classification === "AI") {
     riskLevel = "Tinggi";
-    riskSummary = isAggressive
-      ? "Mode Agresif menandai kepadatan pola AI, keseragaman ritme, atau diksi berprobabilitas tinggi. Disarankan revisi menyeluruh."
-      : "Banyak pola struktural, diksi berprobabilitas tinggi, atau transisi khas AI terdeteksi. Disarankan revisi menyeluruh dan verifikasi fakta.";
+    riskSummary =
+      "Terdeteksi ko-okurensi kuat pola gaya AI di beberapa kategori (struktur, diksi, atau ritme kalimat).";
   } else if (classification === "Mixed") {
     riskLevel = "Sedang";
     riskSummary =
-      segSpread >= (isAggressive ? 25 : 35)
-        ? "Terdeteksi perbedaan pola yang tajam antar segmen — indikasi tulisan campuran manusia dan bantuan AI."
-        : "Terdapat sinyal pola klise/seragam tipis hingga sedang yang patut dirapikan agar lolos detektor ketat.";
+      segSpread >= 25
+        ? "Terindikasi teks campuran: beberapa segmen terasa alami, sementara segmen lain memunculkan pola AI."
+        : "Teks menunjukkan sebagian pola gaya tulis AI dan perlu dipoles agar lebih spesifik serta bervariasi.";
   } else if (maskedLowScore) {
     riskSummary =
-      "Indikasi berada di rentang rendah (1–19%, disamarkan sebagai *%). Seperti kalibrasi Turnitin, skor serendah ini rawan false positive sehingga tidak disarankan dijadikan dasar kesimpulan.";
+      "Indikasi sangat rendah (1–19%). Sesuai praktik konservatif (gaya Turnitin), angka pasti disamarkan sebagai *% untuk menekan salah tuduh.";
   }
 
+  // Merge paraphrase / humanizer detection (aligned with Turnitin Aug 2025/2026 updates)
+  const auditorHum = activeAuditors.filter((a) => a.humanizerSuspected);
+  const localHumFlag = heuristics.humanizerArtifactScore >= 24;
+  const paraphraseSuspected = auditorHum.length > 0 || localHumFlag;
+  let paraphraseReason = "";
+  if (paraphraseSuspected) {
+    const reasons: string[] = [];
+    if (auditorHum.length > 0) {
+      reasons.push(
+        ...auditorHum
+          .map((a) => a.humanizerNote || `${a.roleName} mendeteksi artefak parafrasa/sinonim canggung.`)
+          .slice(0, 2)
+      );
+    }
+    if (localHumFlag && heuristics.humanizerArtifacts.length > 0) {
+      reasons.push(...heuristics.humanizerArtifacts.slice(0, 2));
+    }
+    paraphraseReason = reasons.join(" ");
+  }
+
+  const shortTextWarning = heuristics.wordCount < 300;
   const warnings: string[] = [];
-  if (isAggressive) {
-    warnings.push(
-      "Mode Agresif aktif: penyesuaian register (Akademik/Profesional) dan penyamaran *% dimatikan, dengan ambang Mixed >= 18% & AI >= 50%. Meniru detektor ketat, sehingga risiko false positive pada tulisan formal/non-native lebih tinggi (Liang et al., 2023)."
-    );
-  }
-  if (heuristics.wordCount < 50) {
-    warnings.push(
-      `Teks sangat pendek (${heuristics.wordCount} kata). Riset menunjukkan akurasi detektor maupun watermark merosot tajam di bawah 50 kata.`
-    );
-  } else if (heuristics.wordCount < 300) {
-    warnings.push(
-      `Panjang teks di bawah ambang ideal 300 kata (${heuristics.wordCount} kata). Perlakukan hasil sebagai indikasi awal.`
-    );
-  }
-  if (!isAggressive && (registerUsed === "Akademik" || registerUsed === "Profesional")) {
-    warnings.push(
-      `Mode register ${registerUsed} menerapkan koreksi konservatif (${registerAdjustment} poin) karena gaya formal/teknis baku dan penulis non-native (ESL) rentan memicu false positive.`
-    );
-  }
   if (obfuscation.hasObfuscation) {
     warnings.push(obfuscation.summary);
   }
-  const humanizerFlagged = activeAuditors.filter((a) => a.humanizerSuspected);
-  if (humanizerFlagged.length > 0) {
+  if (shortTextWarning) {
     warnings.push(
-      `${humanizerFlagged.length} auditor mendeteksi gejala artefak parafraser/humanizer otomatis (mis. substitusi sinonim canggung atau pergeseran register mendadak).`
+      `Teks kurang dari 300 kata (${heuristics.wordCount} kata). Sesuai batas reliabilitas Turnitin, sinyal statistik pada teks pendek memiliki keyakinan rendah.`
     );
   }
-  if (activeAuditors.length === 0) {
+  if (paraphraseSuspected && paraphraseReason) {
+    warnings.push(`Indikasi artefak parafrasa / AI Humanizer: ${paraphraseReason}`);
+  }
+  if (heuristics.excessPairHits.length > 0) {
     warnings.push(
-      "Berjalan dalam mode stilometri lokal (tanpa LLM auditor). Hasil hanya mencerminkan fitur statistik & pola leksikal."
+      `Ko-okurensi pasangan kosakata berlebih terdeteksi: ${heuristics.excessPairHits.join(", ")}.`
+    );
+  }
+  if (registerUsed === "Akademik") {
+    warnings.push(
+      "Register Akademik aktif: koreksi konservatif diterapkan untuk menghindari salah tuduh pada struktur baku & penulis non-native (ESL, Liang et al. 2023)."
+    );
+  }
+  if (activeAuditorCount === 0) {
+    warnings.push(
+      "Tidak ada AI Auditor yang merespons. Skor dihitung dari sanitasi & mesin stilometri lokal saja."
     );
   }
 
-  const voiceRewrite = auditors.find((a) => a.auditorId === 3 && a.rewrite)?.rewrite;
-  const fallbackRewrite = auditors.find((a) => a.rewrite)?.rewrite ?? "";
-  const combinedRewrite = (overrideRewrite ?? voiceRewrite ?? fallbackRewrite).trim();
+  const bestRewrite =
+    (overrideRewrite && overrideRewrite.trim()) ||
+    auditors.find((a) => a.auditorId === 3 && a.status === "ok" && a.rewrite)?.rewrite ||
+    auditors.find((a) => a.auditorId === 1 && a.status === "ok" && a.rewrite)?.rewrite ||
+    auditors.find((a) => a.status === "ok" && a.rewrite)?.rewrite ||
+    "";
 
   return {
     finalAiPercentage,
@@ -288,6 +327,10 @@ export function buildAuditResponse(
     registerUsed,
     warnings,
     obfuscation,
+    paraphraseSuspected,
+    paraphraseReason,
+    shortTextWarning,
+    logprobMetrics: logprobMetrics ?? null,
     segments: heuristics.segments,
     scoringBreakdown: {
       heuristicScore: heuristics.heuristicScore,
@@ -302,7 +345,7 @@ export function buildAuditResponse(
     categoryScores,
     auditors,
     mergedFindings,
-    combinedRewrite,
+    combinedRewrite: bestRewrite,
     rewriteVerification,
     auditedAt: new Date().toISOString(),
   };
