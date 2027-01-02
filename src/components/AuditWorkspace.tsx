@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { RevisionReview } from "./RevisionReview";
 import {
   AlertTriangle,
   Check,
@@ -38,6 +39,7 @@ const SAMPLE_TEXT = `In today's rapidly evolving digital landscape, leveraging a
 export function AuditWorkspace() {
   const [inputTab, setInputTab] = useState<"text" | "file">("text");
   const [text, setText] = useState(SAMPLE_TEXT);
+  const [previousDraft, setPreviousDraft] = useState<{ text: string; fileName: string | null } | null>(null);
   const [register, setRegister] = useState<RegisterMode>("Akademik");
   const [language, setLanguage] = useState<LanguageMode>("en");
   const [sensitivity, setSensitivity] = useState<SensitivityMode>("agresif");
@@ -93,6 +95,7 @@ export function AuditWorkspace() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to read file.");
       setText(data.text);
+      setPreviousDraft(null);
       setFileName(data.fileName);
       setInputTab("text");
     } catch (err) {
@@ -546,6 +549,7 @@ export function AuditWorkspace() {
               <button
                 type="button"
                 onClick={() => {
+                  setPreviousDraft(null);
                   setText("");
                   setFileName(null);
                   setResult(null);
@@ -557,6 +561,16 @@ export function AuditWorkspace() {
                 Reset
               </button>
             </div>
+            {previousDraft && (
+              <button type="button" className="text-sm font-medium text-emerald underline" onClick={() => {
+                setText(previousDraft.text);
+                setFileName(previousDraft.fileName);
+                setPreviousDraft(null);
+                setInputTab("text");
+                setResult(null);
+                setError(null);
+              }}>Urungkan revisi terakhir</button>
+            )}
           </fieldset>
 
           {/* Right Panel: Results */}
@@ -1153,25 +1167,14 @@ export function AuditWorkspace() {
                         </div>
                       )}
 
-                      <div className="rounded-xl border border-emerald/25 bg-emerald-soft/40 p-4 text-sm leading-relaxed text-ink whitespace-pre-wrap">
-                        {result.combinedRewrite}
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setText(result.combinedRewrite);
-                            setResult(null);
-                            setFileName(null);
-                            setInputTab("text");
-                          }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald/30 bg-surface text-xs font-medium text-emerald hover:bg-emerald-soft/40 transition"
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" />
-                          Load Rewrite into Editor
-                        </button>
-                      </div>
+                      <RevisionReview original={text} revision={result.combinedRewrite} onApply={() => {
+                        setPreviousDraft({ text, fileName });
+                        setText(result.combinedRewrite);
+                        setResult(null);
+                        setFileName(null);
+                        setInputTab("text");
+                        window.scrollTo(0, 0);
+                      }} />
                     </div>
                   ) : (
                     <div className="rounded-xl border border-border bg-[#F9F8F5] p-3.5 text-xs text-muted">
