@@ -80,6 +80,7 @@ export function AuditWorkspace() {
   const charCount = text.length;
 
   async function handleFileUpload(file: File) {
+    setResult(null);
     setError(null);
     setIsParsingFile(true);
     try {
@@ -102,6 +103,7 @@ export function AuditWorkspace() {
   }
 
   async function handleRunAudit() {
+    setResult(null);
     setError(null);
     if (text.trim().length < 20) {
       setError("Please enter at least 20 characters before running the audit.");
@@ -237,8 +239,11 @@ export function AuditWorkspace() {
       const warningsMd = result.warnings.map((w) => `- ${w}`).join("\n");
 
       const rv = result.rewriteVerification;
+      const count = rv?.reauditAuditors.filter(
+        (a) => a.status === "ok" && typeof a.aiScoreEstimate === "number" && a.auditorId !== rv.excludedSelfAuditorId
+      ).length ?? 0;
       const rvMd = rv
-        ? `\n## Rewrite Verification\n- **Verdict:** ${rv.cleanVerdict} (${rv.method}, ${rv.iterationsUsed} iterasi)\n- **Score Before → After:** ${rv.originalScore}% → ${rv.rewriteScore}% (${rv.scoreDelta > 0 ? "+" : ""}${rv.scoreDelta} poin, kelas: ${rv.rewriteClassification})\n- **Sentence Length CV:** ${rv.beforeMetrics.cvSentenceLength.toFixed(2)} → ${rv.afterMetrics.cvSentenceLength.toFixed(2)}\n- **Goh–Barabási (B):** ${rv.beforeMetrics.burstinessB.toFixed(2)} → ${rv.afterMetrics.burstinessB.toFixed(2)}\n- **Remaining Clichés:** ${rv.remainingCliches.length > 0 ? rv.remainingCliches.join(", ") : "None"}\n- **Fact & Citation Preservation:** ${rv.factCheck.preservedCount}/${rv.factCheck.totalFacts} utuh${rv.factCheck.missingFacts.length > 0 ? ` (hilang: ${rv.factCheck.missingFacts.join(", ")})` : ""}\n- **3-LLM Re-Audit Consensus:** ${rv.reauditConsensusScore ?? "N/A"}%\n`
+        ? `\n## Rewrite Verification\n- **Verdict:** ${rv.cleanVerdict} (${rv.method}, ${rv.iterationsUsed} iterasi)\n- **Score Before → After:** ${rv.originalScore}% → ${rv.rewriteScore}% (${rv.scoreDelta > 0 ? "+" : ""}${rv.scoreDelta} poin, kelas: ${rv.rewriteClassification})\n- **Sentence Length CV:** ${rv.beforeMetrics.cvSentenceLength.toFixed(2)} → ${rv.afterMetrics.cvSentenceLength.toFixed(2)}\n- **Goh–Barabási (B):** ${rv.beforeMetrics.burstinessB.toFixed(2)} → ${rv.afterMetrics.burstinessB.toFixed(2)}\n- **Remaining Clichés:** ${rv.remainingCliches.length > 0 ? rv.remainingCliches.join(", ") : "None"}\n- **Fact & Citation Preservation:** ${rv.factCheck.preservedCount}/${rv.factCheck.totalFacts} utuh${rv.factCheck.missingFacts.length > 0 ? ` (hilang: ${rv.factCheck.missingFacts.join(", ")})` : ""}\n- **Re-Audit Consensus (${count} valid):** ${rv.reauditConsensusScore === null ? "N/A" : rv.reauditConsensusScore + "%"}\n`
         : "";
       const decMd = result.decisionMetrics?.available ? `\n- Decision Classifier (${result.decisionMetrics.modelId}): AI style ${result.decisionMetrics.aiStyleScorePct}% (${result.decisionMetrics.aiStyleLevel.toFixed(2)}/4) · Neutrality ${result.decisionMetrics.neutralityScore.toFixed(2)}/3 · Humanizer prob ${Math.round(result.decisionMetrics.humanizerArtifactProb * 100)}% · Injection prob ${Math.round(result.decisionMetrics.promptInjectionProb * 100)}% · Located spans ${result.decisionMetrics.locatedSpans.length}` : "";
       const dnaMd = result.logprobMetrics?.available ? `\n- DNA-GPT Black-Box Overlap: ${result.logprobMetrics.dnaOverlapScore}% (3-gram ${result.logprobMetrics.overlap3Pct}%, 4-gram ${result.logprobMetrics.overlap4Pct}%, ${result.logprobMetrics.matchedNgrams} matches)` : "";
@@ -338,7 +343,7 @@ export function AuditWorkspace() {
       <main className="flex-1 max-w-[1400px] w-full mx-auto px-4 sm:px-6 py-6">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Left Panel: Input */}
-          <section className="lg:col-span-5 lg:sticky lg:top-20 lg:self-start lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto rounded-2xl border border-border bg-surface p-5 space-y-4">
+          <fieldset disabled={isAuditing || isParsingFile} className="min-w-0 lg:col-span-5 lg:sticky lg:top-20 lg:self-start lg:max-h-[calc(100vh-6rem)] lg:overflow-y-auto rounded-2xl border border-border bg-surface p-5 space-y-4">
             <div className="flex items-center gap-1 p-1 rounded-xl bg-[#F3F1EC] w-fit">
               <button
                 type="button"
@@ -372,7 +377,7 @@ export function AuditWorkspace() {
                   Register:
                   <select
                     value={register}
-                    onChange={(e) => setRegister(e.target.value as RegisterMode)}
+                    onChange={(e) => { setResult(null); setRegister(e.target.value as RegisterMode); }}
                     className="rounded-lg border border-border bg-[#FCFBFA] px-2 py-1 text-xs font-medium text-ink focus:outline-none focus:border-emerald"
                   >
                     <option value="Akademik">Academic</option>
@@ -386,7 +391,7 @@ export function AuditWorkspace() {
                   Language:
                   <select
                     value={language}
-                    onChange={(e) => setLanguage(e.target.value as LanguageMode)}
+                    onChange={(e) => { setResult(null); setLanguage(e.target.value as LanguageMode); }}
                     className="rounded-lg border border-border bg-[#FCFBFA] px-2 py-1 text-xs font-medium text-ink focus:outline-none focus:border-emerald"
                   >
                     <option value="auto">Auto</option>
@@ -399,7 +404,7 @@ export function AuditWorkspace() {
                   Sensitivity:
                   <select
                     value={sensitivity}
-                    onChange={(e) => setSensitivity(e.target.value as SensitivityMode)}
+                    onChange={(e) => { setResult(null); setSensitivity(e.target.value as SensitivityMode); }}
                     className={`rounded-lg border px-2 py-1 text-xs font-semibold focus:outline-none ${
                       sensitivity === "agresif"
                         ? "border-rose-300 bg-rose-50 text-rose-700"
@@ -427,7 +432,7 @@ export function AuditWorkspace() {
               <div className="mt-2.5 space-y-2">
                 <textarea
                   value={styleSample}
-                  onChange={(e) => setStyleSample(e.target.value)}
+                  onChange={(e) => { setResult(null); setStyleSample(e.target.value); }}
                   rows={3}
                   maxLength={1800}
                   placeholder="Paste 1–2 paragraphs of your own authentic writing (any topic). The synthesizer will mirror your cadence and diction without AI clichés."
@@ -437,7 +442,7 @@ export function AuditWorkspace() {
                   <input
                     type="checkbox"
                     checked={preserveOpening}
-                    onChange={(e) => setPreserveOpening(e.target.checked)}
+                    onChange={(e) => { setResult(null); setPreserveOpening(e.target.checked); }}
                     className="rounded border-border text-emerald focus:ring-emerald"
                   />
                   Preserve the original opening sentence (+Snippet)
@@ -461,7 +466,7 @@ export function AuditWorkspace() {
             {inputTab === "text" ? (
               <textarea
                 value={text}
-                onChange={(e) => setText(e.target.value)}
+                onChange={(e) => { setResult(null); setText(e.target.value); }}
                 rows={14}
                 placeholder="Paste a paragraph, article, or draft to audit here..."
                 className="w-full rounded-xl border border-border bg-[#FCFBFA] p-4 text-sm leading-relaxed text-ink placeholder:text-muted/70 focus:outline-none focus:border-emerald focus:ring-2 focus:ring-emerald/15 resize-y"
@@ -552,7 +557,7 @@ export function AuditWorkspace() {
                 Reset
               </button>
             </div>
-          </section>
+          </fieldset>
 
           {/* Right Panel: Results */}
           <section className="lg:col-span-7 rounded-2xl border border-border bg-surface p-5 space-y-6">
@@ -1080,7 +1085,7 @@ export function AuditWorkspace() {
                           {result.rewriteVerification.reauditAuditors.length > 0 && (
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="text-[10.5px] font-medium text-muted mr-1">
-                              Re-Audit 3 LLM:
+                              Re-Audit:
                             </span>
                             {result.rewriteVerification.reauditAuditors.map((ra) => {
                               const isSelfExcluded =
@@ -1157,6 +1162,8 @@ export function AuditWorkspace() {
                           type="button"
                           onClick={() => {
                             setText(result.combinedRewrite);
+                            setResult(null);
+                            setFileName(null);
                             setInputTab("text");
                           }}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald/30 bg-surface text-xs font-medium text-emerald hover:bg-emerald-soft/40 transition"

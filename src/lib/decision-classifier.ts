@@ -36,7 +36,7 @@ export async function runDecisionClassifier(
       signal: controller.signal,
       body: JSON.stringify({
         model,
-        state: text.trim().slice(0, 16000),
+        state: text.trim(),
         questions: {
           prompt_injection: {
             type: "noul",
@@ -95,8 +95,11 @@ export async function runDecisionClassifier(
     const injRaw = Number(answers.prompt_injection?.noul);
     const humRaw = Number(answers.humanizer_artifact?.noul);
     const neuRaw = Number(answers.neutrality_hedging?.score);
-    const aiRaw = Number(answers.ai_style_level?.score);
-    const confRaw = Number(answers.ai_style_level?.confidence);
+    const aiRaw = answers.ai_style_level?.score;
+    if (typeof aiRaw !== "number" || !Number.isFinite(aiRaw) || aiRaw < 0 || aiRaw > 4) {
+      return null;
+    }
+    const confRaw = answers.ai_style_level?.confidence;
 
     const promptInjectionProb = Number.isFinite(injRaw)
       ? Math.max(0, Math.min(1, Number(injRaw.toFixed(3))))
@@ -107,9 +110,7 @@ export async function runDecisionClassifier(
     const neutralityScore = Number.isFinite(neuRaw)
       ? Math.max(0, Math.min(3, Number(neuRaw.toFixed(2))))
       : 0;
-    const aiStyleLevel = Number.isFinite(aiRaw)
-      ? Math.max(0, Math.min(4, Number(aiRaw.toFixed(2))))
-      : 0;
+    const aiStyleLevel = Number(aiRaw.toFixed(2));
     const aiStyleScorePct = Math.round((aiStyleLevel / 4) * 100);
     const confidence = Number.isFinite(confRaw)
       ? Math.max(0, Math.min(1, Number(confRaw.toFixed(2))))

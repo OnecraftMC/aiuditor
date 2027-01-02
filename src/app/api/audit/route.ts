@@ -161,7 +161,7 @@ export async function POST(req: NextRequest) {
         const logprobPromise = hasAnyLlm && probeModelId
           ? probeLogprobs(apiUrl, apiKey, probeModelId, cleanText)
           : Promise.resolve(null);
-        const decisionPromise = process.env.NVIDIA_API_KEY?.trim()
+        const decisionPromise = hasAnyLlm && process.env.NVIDIA_API_KEY?.trim()
           ? runDecisionClassifier(cleanText, boundedTimeout(12000, 3000))
           : Promise.resolve(null);
 
@@ -190,7 +190,7 @@ export async function POST(req: NextRequest) {
                 aiScoreEstimate: null,
                 findings: [],
                 rewrite: "",
-                errorMessage: err instanceof Error ? err.message : "Error tidak diketahui",
+                errorMessage: "Auditor request failed.",
               };
             }
             initialCompleted++;
@@ -219,7 +219,8 @@ export async function POST(req: NextRequest) {
           percent: 54,
         });
         const initialMergedFindings = mergeFindings(auditors);
-        const initialHybrid = computeHybridScore(heuristics, auditors, register, sensitivity);
+        const decisionMetrics = await decisionPromise;
+        const initialHybrid = computeHybridScore(heuristics, auditors, register, sensitivity, undefined, decisionMetrics);
         emit({
           type: "progress",
           step: "scoring",
@@ -305,7 +306,7 @@ export async function POST(req: NextRequest) {
             percent: 73,
           });
 
-          let ranked = rankRewriteCandidates(cleanText, candidates, sensitivity, register, detectedLang);
+          let ranked = rankRewriteCandidates(cleanText, candidates, sensitivity, register, detectedLang, preserveOpening);
           let best = ranked[0];
 
           const needsRefine =
@@ -349,7 +350,7 @@ export async function POST(req: NextRequest) {
                 text: synth2.text,
                 source: "synthesizer",
               });
-              ranked = rankRewriteCandidates(cleanText, candidates, sensitivity, register, detectedLang);
+              ranked = rankRewriteCandidates(cleanText, candidates, sensitivity, register, detectedLang, preserveOpening);
               best = ranked[0];
               iterationsUsed = 2;
             }
@@ -407,7 +408,7 @@ export async function POST(req: NextRequest) {
                       aiScoreEstimate: null,
                       findings: [],
                       rewrite: "",
-                      errorMessage: err instanceof Error ? err.message : "Error tidak diketahui",
+                      errorMessage: "Auditor request failed.",
                     };
                   }
                   reauditCompleted++;
@@ -451,7 +452,9 @@ export async function POST(req: NextRequest) {
             const scoreDelta = reauditHybrid.finalAiPercentage - initialHybrid.finalAiPercentage;
             const isRegression = scoreDelta >= 0 && initialHybrid.finalAiPercentage > 10;
 
-            const cleanVerdict: RewriteVerification["cleanVerdict"] = isRegression
+            const verified = reauditHybrid.activeAuditorCount > 0;
+            const missingFacts = draftFacts.missingFacts.length > 0;
+            const cleanVerdict: RewriteVerification["cleanVerdict"] = !verified || missingFacts || isRegression
               ? "Perlu Poles Manual"
               : reauditHybrid.finalAiPercentage < 20 && remainingCliches.length === 0
               ? "Bersih"
@@ -484,7 +487,11 @@ export async function POST(req: NextRequest) {
               factCheck: draftFacts,
               reauditConsensusScore: reauditHybrid.auditorConsensusScore,
               reauditAuditors,
-              reauditNote: isRegression
+              reauditNote: !verified
+                ? "Skor revisi hanya berdasarkan stilometri lokal. Audit ulang AI dilewati atau gagal. Periksa teks secara manual."
+                : missingFacts
+                ? "Ada fakta atau sitasi yang hilang. Periksa kembali teks asli."
+                : isRegression
                 ? `Peringatan regresi: versi perbaikan otomatis (${best.label}) justru menaikkan/menyamai skor AI (${initialHybrid.finalAiPercentage}% → ${reauditHybrid.finalAiPercentage}%). Ini fenomena umum parafraser LLM ("new fingerprint"). Jangan pakai mentah-mentah — terapkan langkah edit bedah di bawah.`
                 : cleanVerdict === "Bersih"
                 ? `Best candidate (${best.label} of ${ranked.length}) passed both local stylometry and AI re-audit in ${sensitivity} mode.`
@@ -498,7 +505,9 @@ export async function POST(req: NextRequest) {
               step: "rewrite_check",
               status: "skipped",
               message: "Testing rewrite against stylometry detector",
-              detail: "Tidak ada teks perbaikan yang tersedia.",
+              detail: preserveOpening && candidates.length > 0
+                ? "Tidak ada draf yang mempertahankan kalimat pembuka."
+                : "Tidak ada teks perbaikan yang tersedia.",
               percent: 88,
             });
             emit({
@@ -524,7 +533,7 @@ export async function POST(req: NextRequest) {
             step: "rewrite_check",
             status: "skipped",
             message: "Testing rewrite against stylometry detector",
-            detail: "Dilewati (mode stilometri lokal).",
+            detail: "Dilewati karena waktu atau konfigurasi auditor.",
             percent: 84,
           });
           emit({
@@ -532,21 +541,15 @@ export async function POST(req: NextRequest) {
             step: "reaudit",
             status: "skipped",
             message: "Re-auditing final rewrite with AI auditors",
-            detail: "Dilewati (mode stilometri lokal).",
+            detail: "Dilewati karena waktu atau konfigurasi auditor.",
             percent: 96,
           });
         }
 
         const waitMs = Math.max(400, remainingMs() - 1000);
-        const [logprobMetrics, decisionMetrics] = await Promise.all([
-          Promise.race([
-            logprobPromise,
-            new Promise<null>((resolve) => setTimeout(() => resolve(null), waitMs)),
-          ]),
-          Promise.race([
-            decisionPromise,
-            new Promise<null>((resolve) => setTimeout(() => resolve(null), waitMs)),
-          ]),
+        const logprobMetrics = await Promise.race([
+          logprobPromise,
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), waitMs)),
         ]);
 
         const response = buildAuditResponse(
@@ -557,7 +560,7 @@ export async function POST(req: NextRequest) {
           heuristics,
           auditors,
           rewriteVerification,
-          finalRewriteText || undefined,
+          preserveOpening ? finalRewriteText : finalRewriteText || undefined,
           logprobMetrics,
           decisionMetrics
         );
@@ -569,7 +572,7 @@ export async function POST(req: NextRequest) {
         });
       } catch (err) {
         const message =
-          err instanceof Error ? err.message : "An unexpected error occurred while running the audit.";
+          "An unexpected error occurred while running the audit.";
         emit({ type: "error", error: message });
       } finally {
         controller.close();

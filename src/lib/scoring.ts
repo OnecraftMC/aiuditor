@@ -332,16 +332,18 @@ export function buildAuditResponse(
   }
   if (activeAuditorCount === 0) {
     warnings.push(
-      "No AI auditors responded. Score is calculated from local sanitization & stylometry only."
+      decisionMetrics?.available
+        ? "No valid auditor scores. The score combines local analysis with the NVIDIA classifier (15%)."
+        : "No valid auditor scores. The score uses local analysis only."
     );
   }
 
   const bestRewrite =
-    (overrideRewrite && overrideRewrite.trim()) ||
+    overrideRewrite?.trim() ?? (
     auditors.find((a) => a.auditorId === 3 && a.status === "ok" && a.rewrite)?.rewrite ||
     auditors.find((a) => a.auditorId === 1 && a.status === "ok" && a.rewrite)?.rewrite ||
     auditors.find((a) => a.status === "ok" && a.rewrite)?.rewrite ||
-    "";
+    "");
 
   return {
     finalAiPercentage,

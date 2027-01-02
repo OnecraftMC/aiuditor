@@ -37,7 +37,14 @@ export async function probeLogprobs(
   if (words.length < 60) return null;
 
   const splitIdx = Math.floor(words.length * 0.5);
-  const prefix = words.slice(0, splitIdx).join(" ").slice(0, 1400);
+  // Keep complete words immediately adjacent to the reference continuation.
+  let start = splitIdx;
+  let length = 0;
+  while (start > 0 && length + words[start - 1].length <= 1400) {
+    length += words[--start].length + 1;
+  }
+  if (start === splitIdx) return null;
+  const prefix = words.slice(start, splitIdx).join(" ");
   const actualContinuation = words.slice(splitIdx).join(" ").slice(0, 1000);
   const actualTokens = tokenizeSimple(actualContinuation);
   if (actualTokens.length < 20) return null;

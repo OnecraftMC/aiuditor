@@ -115,8 +115,7 @@ export async function callAuditor(
     });
 
     if (!res.ok) {
-      const errText = await res.text().catch(() => "");
-      throw new Error(`HTTP ${res.status}: ${errText.slice(0, 180) || res.statusText}`);
+      return failedAudit("Auditor request failed (HTTP " + res.status + ").");
     }
 
     const data = await res.json();
@@ -124,8 +123,7 @@ export async function callAuditor(
     const parsed = extractJsonObject(content);
 
     if (!parsed) {
-      const finishReason = data?.choices?.[0]?.finish_reason || "unknown";
-      throw new Error(`Model did not return valid JSON (finish_reason: ${finishReason}).`);
+      return failedAudit("Auditor returned invalid JSON.");
     }
 
     const rawFindings = Array.isArray(parsed.findings) ? parsed.findings : [];
@@ -149,12 +147,13 @@ export async function callAuditor(
       })
       .filter((f): f is AuditFinding => f !== null);
 
-    const rawScore = Number(parsed.aiScoreEstimate);
-    const aiScoreEstimate = Number.isFinite(rawScore)
-      ? Math.round(Math.max(0, Math.min(100, rawScore)))
-      : Math.min(100, findings.length * 18);
+    const rawScore = parsed.aiScoreEstimate;
+    if (typeof rawScore !== "number" || !Number.isFinite(rawScore) || rawScore < 0 || rawScore > 100) {
+      return failedAudit("Auditor returned an invalid or missing AI score.");
+    }
+    const aiScoreEstimate = Math.round(rawScore);
 
-    const humanizerSuspected = Boolean(parsed.humanizerSuspected);
+    const humanizerSuspected = parsed.humanizerSuspected === true || parsed.humanizerSuspected === "true";
     const humanizerNote = String(parsed.humanizerNote || "").trim();
 
     return {
@@ -174,13 +173,16 @@ export async function callAuditor(
       latencyMs: Date.now() - startedAt,
     };
   } catch (err) {
-    const message =
-      err instanceof Error
-        ? err.name === "AbortError"
-          ? `Timed out after ${Math.round(timeoutMs / 1000)} seconds.`
-          : err.message
-        : "Failed to reach the model API.";
+    return failedAudit(
+      err instanceof Error && err.name === "AbortError"
+        ? `Timed out after ${Math.round(timeoutMs / 1000)} seconds.`
+        : "Failed to read the auditor response."
+    );
+  } finally {
+    clearTimeout(timer);
+  }
 
+  function failedAudit(message: string): AuditorResult {
     return {
       auditorId: config.id,
       roleName: config.roleName,
@@ -195,7 +197,5 @@ export async function callAuditor(
       errorMessage: message,
       latencyMs: Date.now() - startedAt,
     };
-  } finally {
-    clearTimeout(timer);
   }
 }

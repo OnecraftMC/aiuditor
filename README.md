@@ -1,37 +1,42 @@
-# Humanizer Audit v4.0 (English Edition)
+# Humanizer Audit v4.2.1
 
-> **app by hapis** · GitHub: [OnecraftMC](https://github.com/OnecraftMC)
+> **App by hapis** · GitHub: [OnecraftMC](https://github.com/OnecraftMC)
 
-A **Next.js 14** web application ready for **Vercel** deployment that detects AI-generated writing patterns, paraphrase/humanizer artifacts, and Unicode obfuscation using a 4-layer hybrid architecture grounded in 2019–2026 AI forensics research and three open-source skill specifications:
+Humanizer Audit is a Next.js 14 application for examining AI-style writing patterns, paraphrase and humanizer artifacts, Unicode obfuscation, and potential AI-assisted editing. It combines local stylometry with optional AI auditors and an optional NVIDIA NIM decision classifier.
 
-- **`blader/humanizer` v5.0.2** (26 patterns across categories A–F)
-- **`harshaneel/humanize`** (9 humanization levers, Lever 2 & 8 punctuation/burstiness rules, Lever 9 RLHF voice strip, HyPerAlign voice distillation, and 5-tier `ai-check` authorship estimate)
-- **`jalaalrd/anti-ai-slop-writing`** (expanded banned vocabulary, sentence openers, formatting leaks, and strict anti-fabrication accuracy guardrails)
+The application is an analysis aid. Its scores are signals for review, not proof of authorship.
+
+## Features
+
+- Unicode normalization and anti-bypass inspection for homoglyphs, zero-width characters, bidi controls, and unusual spaces.
+- Stylometric analysis with sentence-length variation, burstiness, vocabulary diversity, entropy, readability, syntax markers, paragraph variation, and humanizer artifact checks.
+- Three parallel AI auditor roles for structure, rhetoric, and voice.
+- Optional DNA-GPT-style black-box continuation probe.
+- Optional NVIDIA NIM Decision Classifier companion signal.
+- Best-of-N rewrite selection with fact and citation preservation checks.
+- Optional preservation of the original opening sentence and author voice sample.
+- Sensitivity modes for Extra Safe, Balanced, and Aggressive calibration.
+- Local-only operation when AI service variables are absent.
 
 ## Architecture
 
-1. **Layer 1 — Sanitization & Anti-Bypasser (`src/lib/text-sanitizer.ts`):**
-   - 47-pair curated confusables table (Cyrillic/Greek → Latin) + `NFKC` normalization, zero-width space stripping, bidi control removal, and exotic Unicode space cleanup (SilverSpeak 2025; Shill & Nandi 2026).
-   - Obfuscation risk is reported separately and **never** inflates the AI style score directly.
-2. **Layer 2 — Stylometry & 6-Sentence Windowing (`src/lib/heuristics.ts`):**
-   - Turnitin-style continuous prose filtering (excludes Markdown headings, tables, fenced code blocks, and short bullet items).
-   - Overlapping **6-sentence sliding window (stride 3)** for longer texts (~200-word fallback for shorter passages).
-   - Burstiness (`CV`, `robustCv`, Goh–Barabási `B`, 3-consecutive-sentence flat-run check), `TTR`, `MTLD`, Shannon word entropy, deep syntax (Liu 2026: question marks, parentheticals, ≤5-char words), readability, `paragraphCv`, excess-vocabulary co-occurrence pairs (Kousha & Thelwall 2025/2026), Lever 8 punctuation tells (`—`, `;`, `:`, `!`, `...`, hashtag stacks), and local humanizer artifact detection (DAMAGE 2025).
-3. **Layer 3 — 3 Parallel AI Auditors + DNA-GPT Black-Box Probe (`src/lib/auditor-prompts.ts`, `src/lib/logprob-probe.ts`):**
-   - **DNA-GPT black-box:** splits input at $\gamma = 0.5$ and measures weighted 3-gram & 4-gram overlap against the model's continuation of the first half (Yang et al. 2023).
-   - **Auditor 1 (Structural Skeptic):** Categories A & B + paragraph-reshuffle immunity (`avoid-ai-writing`) + Levers 2 & 8.
-   - **Auditor 2 (Rhetoric Analyst):** Categories C & D + excess vocabulary + DAMAGE 2025 paraphraser artifacts.
-   - **Auditor 3 (Voice Coach):** Categories E & F + Lever 9 RLHF voice strip + neutrality-bias check (Abdulhai et al. 2026).
-   - **Surgical Human-Centric Rewriter (`src/lib/rewriter.ts`):** Best-of-N candidate tournament, resilient fact/citation preservation, optional HyPerAlign **Author Voice Sample** & `+Snippet` opening preservation, dynamic `temperature`/`top_p: 0.95`, and paired em-dash → parenthesis cleanup.
-4. **Layer 4 — 3-Tier Calibration (`src/lib/scoring.ts`):**
-   - **Extra Safe**, **Balanced**, and **Aggressive** sensitivity modes (aligned with Copyleaks V11 operating points).
-   - Outputs `Human / Mixed / AI`, 5-tier **`aiEditedFraction`**, `<300`-word low-confidence warning, and `*%` masking for low scores (1–19%).
+1. **Sanitization** — `src/lib/text-sanitizer.ts` normalizes text and reports obfuscation risk separately from the AI-style score.
+2. **Stylometry** — `src/lib/heuristics.ts` filters non-prose content and evaluates overlapping sentence windows plus local writing signals.
+3. **AI analysis** — `src/lib/auditor-prompts.ts`, `src/lib/llm-client.ts`, `src/lib/logprob-probe.ts`, and `src/lib/decision-classifier.ts` run optional external analysis. Invalid or incomplete model responses are excluded from scoring.
+4. **Scoring and rewriting** — `src/lib/scoring.ts` combines valid signals. `src/lib/rewriter.ts` ranks rewrite candidates, checks protected facts, and supports a second refinement pass.
 
-## Deploy to Vercel
+## Requirements and limits
 
-1. Push this folder to a GitHub repository.
-2. Import the repository at [Vercel](https://vercel.com/new).
-3. Add these Environment Variables under **Project Settings → Environment Variables**:
+- Node.js with npm
+- Text input of 20 to 25,000 characters
+- File uploads up to 5 MB
+- Supported files: `.txt`, `.md`, `.docx`, and `.pdf`
+
+Short passages below 300 words receive a low-confidence warning. External model availability, rate limits, and provider behavior affect AI-assisted results.
+
+## Configuration
+
+Copy `.env.example` to `.env.local` for local development. The main auditor settings are:
 
 ```env
 AI_API_URL=https://your-api-provider/v1
@@ -41,31 +46,45 @@ AI_MODEL_2=auditor-model-2
 AI_MODEL_3=auditor-model-3
 ```
 
-*(Optional: `AI_TIMEOUT_MS=45000`)*
+Optional settings include:
 
-4. Click **Deploy**. If API env vars are omitted, the app still runs cleanly in **local sanitization & stylometry mode**.
+```env
+AI_TIMEOUT_MS=45000
+AI_DEADLINE_MS=55000
+AI_MAX_TOKENS=4096
 
-## Local Development
+NVIDIA_API_KEY=
+NVIDIA_DECIDER_URL=https://integrate.api.nvidia.com/v1/decisions
+NVIDIA_DECIDER_MODEL=perplexity-ai/pplx-decider-v1.3
+```
+
+The NVIDIA classifier is used only when at least one primary auditor is configured. Its response must contain a valid AI-style score before it can affect the result. If it is unavailable or incomplete, the application continues with the remaining valid signals.
+
+## Local development
 
 ```bash
 npm install
-cp .env.example .env.local
+copy .env.example .env.local
 npm run dev
 ```
 
-Verify core consistency checks anytime with:
+Open `http://localhost:3000` in a browser.
+
+## Verification
+
+Run the repository consistency checks with:
 
 ```bash
 node scripts/verify-core.mjs
 ```
 
-## Supported File Formats
+The current checks cover sanitizer consistency, DNA-GPT probe wiring, heuristic integrations, scoring fields, rewrite safeguards, timeout guards, and UI bindings. Local regression simulations also cover invalid auditor scores, boolean parsing, NVIDIA fallback behavior, protected numeric facts, stale-result clearing, opening preservation, upload limits, and long-text probe context.
 
-- `.txt`, `.md`
-- `.docx` (`mammoth`)
-- `.pdf` (`pdf-parse`)
+## Deployment
+
+Push the repository to GitHub, import it into [Vercel](https://vercel.com/new), and add the required environment variables under **Project Settings → Environment Variables**. Without AI variables, the app remains usable in local sanitization and stylometry mode.
 
 ## Credits
 
-- **app by hapis** — [https://github.com/OnecraftMC](https://github.com/OnecraftMC)
+- **App by hapis** — [OnecraftMC](https://github.com/OnecraftMC)
 - Adapted from `blader/humanizer` v5.0.2, `harshaneel/humanize`, and `jalaalrd/anti-ai-slop-writing`.

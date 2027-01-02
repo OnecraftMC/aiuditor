@@ -45,14 +45,11 @@ export function extractProtectedFacts(text: string): string[] {
     }
   }
 
-  const nums = text.match(/\b\d+(?:[.,]\d+)?%?\b/g) || [];
-  for (const n of nums) {
-    if (n.length >= 2 || n.includes("%")) {
-      facts.add(n.trim());
-    }
-  }
+  const nums = text.match(/(?<![\p{L}\p{N}])[-+\u2212]?\d+(?:[.,]\d+)*%?(?![\p{L}\p{N}])/gu) || [];
+  for (const n of nums) facts.add(n);
 
-  return Array.from(facts).slice(0, 30);
+  return Array.from(facts);
+
 }
 
 export function checkFactPreservation(originalText: string, rewrittenText: string): FactCheckReport {
@@ -70,13 +67,13 @@ export function checkFactPreservation(originalText: string, rewrittenText: strin
       .replace(/\s+([,.;:)])/g, "$1")
       .trim();
 
-  const normalizedRewrite = normalizeFactToken(rewrittenText);
+  const revisedFacts = new Set(extractProtectedFacts(rewrittenText).map(normalizeFactToken));
   const missingFacts: string[] = [];
   let preservedCount = 0;
 
   for (const fact of facts) {
     const normFact = normalizeFactToken(fact);
-    if (normalizedRewrite.includes(normFact)) {
+    if (revisedFacts.has(normFact)) {
       preservedCount++;
     } else {
       missingFacts.push(fact);
@@ -148,14 +145,22 @@ export function rankRewriteCandidates(
   candidates: RewriteCandidate[],
   sensitivity: SensitivityMode,
   register: RegisterMode = "Akademik",
-  detectedLang: "id" | "en" = "id"
+  detectedLang: "id" | "en" = "id",
+  preserveOpening = false
 ): RankedCandidate[] {
+  const opening = preserveOpening ? originalText.trim().split(/(?<=[.!?])\s+|\n/)[0] : "";
   const origWords = Math.max(1, originalText.trim().split(/\s+/).filter(Boolean).length);
   const seen = new Set<string>();
   const ranked: RankedCandidate[] = [];
 
   for (const cand of candidates) {
-    const cleaned = polishRewriteLocally(cand.text);
+    const draft = cand.text.trim();
+    if (opening && (!draft.startsWith(opening) || draft.slice(opening.length, opening.length + 1).trim())) {
+      continue;
+    }
+    const cleaned = opening
+      ? [opening, polishRewriteLocally(draft.slice(opening.length))].filter(Boolean).join(" ")
+      : polishRewriteLocally(draft);
     if (!cleaned || cleaned.length < 20) continue;
     const dedupKey = cleaned.toLowerCase().replace(/\s+/g, " ");
     if (seen.has(dedupKey)) continue;
@@ -520,8 +525,7 @@ Output ONLY the final text.`;
     });
 
     if (!res.ok) {
-      const errText = await res.text().catch(() => "");
-      throw new Error(`HTTP ${res.status}: ${errText.slice(0, 140) || res.statusText}`);
+      return { text: "", ok: false, errorMessage: `Synthesizer request failed (HTTP ${res.status}).` };
     }
 
     const data = await res.json();
@@ -536,12 +540,12 @@ Output ONLY the final text.`;
       throw new Error("Synthesizer returned empty or too-short text.");
     }
 
-    return { text: polishRewriteLocally(content), ok: true };
+    return { text: preserveOpening ? content.trim() : polishRewriteLocally(content), ok: true };
   } catch (err) {
     return {
       text: "",
       ok: false,
-      errorMessage: err instanceof Error ? err.message : "Failed to run synthesizer rewrite.",
+      errorMessage: err instanceof Error && err.name === "AbortError" ? "Synthesizer timed out." : "Failed to run synthesizer rewrite.",
     };
   } finally {
     clearTimeout(timer);

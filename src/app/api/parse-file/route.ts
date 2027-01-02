@@ -6,7 +6,27 @@ const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
 
 export async function POST(req: NextRequest) {
   try {
-    const formData = await req.formData();
+    const maxRequestBytes = MAX_FILE_BYTES + 64 * 1024; // Multipart headers and boundaries
+    const tooLarge = () => NextResponse.json({ error: "Upload exceeds the 5 MB file limit." }, { status: 413 });
+    if (Number(req.headers.get("content-length")) > maxRequestBytes) return tooLarge();
+    if (!req.body) return NextResponse.json({ error: "No file uploaded." }, { status: 400 });
+
+    const reader = req.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let bytes = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > maxRequestBytes) {
+        await reader.cancel().catch(() => {});
+        return tooLarge();
+      }
+      chunks.push(value);
+    }
+    const formData = await new Response(Buffer.concat(chunks), {
+      headers: { "Content-Type": req.headers.get("content-type") || "" },
+    }).formData();
     const file = formData.get("file");
 
     if (!file || !(file instanceof File)) {

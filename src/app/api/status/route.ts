@@ -25,7 +25,7 @@ export async function GET() {
     apiConfigured,
     auditors,
     configuredCount: auditors.filter((a) => a.configured).length,
-    decisionConfigured: Boolean(process.env.NVIDIA_API_KEY?.trim()),
+    decisionConfigured: apiConfigured && models.some(Boolean) && Boolean(process.env.NVIDIA_API_KEY?.trim()),
   };
 
   return NextResponse.json(payload);
