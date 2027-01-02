@@ -6,11 +6,12 @@ import type { EnvStatus } from "@/lib/types";
 
 type Model = { id: string; ownedBy: string | null };
 
-export function ModelPickerModal({ open, onClose, status }: { open: boolean; onClose: () => void; status: EnvStatus | null }) {
+export function ModelPickerModal({ open, onClose, status, selectedModels, onSave }: { open: boolean; onClose: () => void; status: EnvStatus | null; selectedModels: string[]; onSave: (models: string[]) => void }) {
   const [models, setModels] = useState<Model[]>([]);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [draftModels, setDraftModels] = useState(selectedModels);
 
   useEffect(() => {
     if (!open) return;
@@ -28,6 +29,8 @@ export function ModelPickerModal({ open, onClose, status }: { open: boolean; onC
     return () => controller.abort();
   }, [open]);
 
+  useEffect(() => { if (open) setDraftModels(selectedModels); }, [open, selectedModels]);
+
   const filtered = useMemo(() => models.filter(model => `${model.id} ${model.ownedBy || ""}`.toLowerCase().includes(query.toLowerCase())), [models, query]);
   if (!open) return null;
 
@@ -42,7 +45,7 @@ export function ModelPickerModal({ open, onClose, status }: { open: boolean; onC
           <label className="flex items-center gap-2 rounded-xl border border-border px-3 py-2"><Search size={16} className="text-muted"/><input autoFocus value={query} onChange={event => setQuery(event.target.value)} placeholder="Cari semua model…" className="w-full bg-transparent text-sm outline-none"/></label>
           <div className="mt-4 max-h-[55vh] overflow-y-auto">
             <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">Tiga auditor aktif</h3>
-            {status?.auditors.map(auditor => <div key={auditor.id} className="mb-2 flex items-center justify-between gap-4 rounded-xl border border-border p-3 text-sm"><span>{auditor.roleName}</span><span className="font-mono text-xs">{auditor.modelLabel}</span></div>)}
+            {status?.auditors.map((auditor, index) => <label key={auditor.id} className="mb-2 grid gap-2 rounded-xl border border-border p-3 text-sm"><span>{auditor.roleName}</span><select value={draftModels[index] || ""} onChange={event => setDraftModels(current => current.map((model, slot) => slot === index ? event.target.value : model))} className="rounded-lg border border-border bg-white p-2 font-mono text-xs"><option value="">Pakai konfigurasi server: {auditor.modelLabel}</option>{models.map(model => <option key={model.id} value={model.id}>{model.id}</option>)}</select></label>)}
             <h3 className="mb-2 mt-5 text-xs font-semibold uppercase tracking-wide text-muted">Semua model di provider ({filtered.length})</h3>
             {loading && <p className="py-6 text-center text-sm text-muted">Mengambil model…</p>}
             {error && <p role="alert" className="rounded-lg bg-amber-soft p-3 text-sm">{error}</p>}
@@ -50,7 +53,7 @@ export function ModelPickerModal({ open, onClose, status }: { open: boolean; onC
             {!loading && !error && filtered.length === 0 && <p className="py-6 text-center text-sm text-muted">Model tidak ditemukan.</p>}
           </div>
         </div>
-        <footer className="border-t border-border bg-canvas/60 px-5 py-3 text-xs text-muted">Untuk mengganti auditor, ubah AI_MODEL_1, AI_MODEL_2, atau AI_MODEL_3 di environment server lalu deploy ulang.</footer>
+        <footer className="flex justify-end gap-2 border-t border-border bg-canvas/60 p-4"><button type="button" onClick={onClose} className="rounded-lg border border-border px-4 py-2 text-sm">Batal</button><button type="button" onClick={() => { onSave(draftModels); onClose(); }} className="rounded-lg bg-emerald px-4 py-2 text-sm font-medium text-white">Simpan pilihan</button></footer>
       </section>
     </div>
   );

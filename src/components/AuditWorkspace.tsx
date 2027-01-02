@@ -60,6 +60,7 @@ export function AuditWorkspace() {
   const [copiedRewrite, setCopiedRewrite] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const [selectedModels, setSelectedModels] = useState<string[]>(["", "", ""]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -69,6 +70,13 @@ export function AuditWorkspace() {
         if (data) setEnvStatus(data);
       })
       .catch(() => null);
+  }, []);
+
+  useEffect(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem("humanizer-audit-models") || "[]");
+      if (Array.isArray(stored)) setSelectedModels([0, 1, 2].map(index => typeof stored[index] === "string" ? stored[index] : ""));
+    } catch { /* Ignore unavailable or invalid local preferences. */ }
   }, []);
 
   useEffect(() => {
@@ -123,7 +131,7 @@ export function AuditWorkspace() {
       const res = await fetch("/api/audit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, register, language, sensitivity, styleSample: styleSample.trim() || undefined, preserveOpening }),
+        body: JSON.stringify({ text, register, language, sensitivity, styleSample: styleSample.trim() || undefined, preserveOpening, models: selectedModels }),
       });
 
       const contentType = res.headers.get("content-type") || "";
@@ -1215,7 +1223,7 @@ export function AuditWorkspace() {
       </footer>
 
       <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
-      <ModelPickerModal open={modelPickerOpen} onClose={() => setModelPickerOpen(false)} status={envStatus} />
+      <ModelPickerModal open={modelPickerOpen} onClose={() => setModelPickerOpen(false)} status={envStatus} selectedModels={selectedModels} onSave={models => { setSelectedModels(models); localStorage.setItem("humanizer-audit-models", JSON.stringify(models)); }} />
     </div>
   );
 }

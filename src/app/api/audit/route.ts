@@ -136,7 +136,12 @@ export async function POST(req: NextRequest) {
           process.env.AI_MODEL_2?.trim() || "",
           process.env.AI_MODEL_3?.trim() || "",
         ];
-        const hasAnyLlm = Boolean(apiUrl && apiKey && modelIds.some(Boolean));
+        const requestedModels = Array.isArray(body?.models) ? body.models : [];
+        const selectedModelIds = modelIds.map((configuredModel, index) => {
+          const requested = requestedModels[index];
+          return typeof requested === "string" && requested.trim() ? requested.trim().slice(0, 200) : configuredModel;
+        });
+        const hasAnyLlm = Boolean(apiUrl && apiKey && selectedModelIds.some(Boolean));
         const baseTimeoutMs = Math.max(
           10000,
           Math.min(45000, Number(process.env.AI_TIMEOUT_MS) || 30000)
@@ -157,7 +162,7 @@ export async function POST(req: NextRequest) {
         });
 
         // Optional zero-shot logprob/GLTR probe (runs in parallel, fails gracefully if unsupported)
-        const probeModelId = modelIds.find(Boolean) || "";
+        const probeModelId = selectedModelIds.find(Boolean) || "";
         const logprobPromise = hasAnyLlm && probeModelId
           ? probeLogprobs(apiUrl, apiKey, probeModelId, cleanText)
           : Promise.resolve(null);
@@ -172,7 +177,7 @@ export async function POST(req: NextRequest) {
             try {
               res = await callAuditor(
                 cfg,
-                modelIds[idx],
+                selectedModelIds[idx],
                 cleanText,
                 apiUrl,
                 apiKey,
@@ -184,7 +189,7 @@ export async function POST(req: NextRequest) {
                 roleName: cfg.roleName,
                 personaTitle: cfg.personaTitle,
                 focusCategories: cfg.focusCategories,
-                modelId: modelIds[idx] || "Not configured",
+                modelId: selectedModelIds[idx] || "Not configured",
                 status: "error",
                 summary: "Gagal memanggil auditor ini.",
                 aiScoreEstimate: null,
@@ -235,7 +240,7 @@ export async function POST(req: NextRequest) {
         let rewriteVerification: RewriteVerification | undefined;
 
         const failedAuditor3 = auditors.find((a) => a.auditorId === 3 && a.status !== "ok")?.modelId;
-        const synthModelId = pickBestRewriteModel(modelIds, failedAuditor3);
+        const synthModelId = pickBestRewriteModel(selectedModelIds, failedAuditor3);
         // Gather existing rewrites from the 3 auditors as free tournament candidates
         const candidates: RewriteCandidate[] = [];
         for (const a of auditors) {
@@ -390,7 +395,7 @@ export async function POST(req: NextRequest) {
                   try {
                     res = await callAuditor(
                       cfg,
-                      modelIds[idx],
+                      selectedModelIds[idx],
                       finalRewriteText,
                       apiUrl,
                       apiKey,
@@ -402,7 +407,7 @@ export async function POST(req: NextRequest) {
                       roleName: cfg.roleName,
                       personaTitle: cfg.personaTitle,
                       focusCategories: cfg.focusCategories,
-                      modelId: modelIds[idx] || "Not configured",
+                      modelId: selectedModelIds[idx] || "Not configured",
                       status: "error",
                       summary: "Gagal mengaudit ulang versi perbaikan.",
                       aiScoreEstimate: null,
