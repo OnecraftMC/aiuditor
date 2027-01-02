@@ -264,6 +264,7 @@ export interface EnvStatus {
   }>;
   configuredCount: number;
   decisionConfigured?: boolean;
+  apiUrl: string;
 }
 
 export type AuditProgressStepId =

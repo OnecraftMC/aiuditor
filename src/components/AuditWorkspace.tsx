@@ -17,6 +17,7 @@ import {
   Upload,
 } from "lucide-react";
 import { AboutModal } from "./AboutModal";
+import { ModelPickerModal } from "./ModelPickerModal";
 import { AnnotatedText } from "./AnnotatedText";
 import { AuditorCards } from "./AuditorCards";
 import {
@@ -58,6 +59,7 @@ export function AuditWorkspace() {
 
   const [copiedRewrite, setCopiedRewrite] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -292,7 +294,7 @@ export function AuditWorkspace() {
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <button
               type="button"
-              onClick={() => setAboutOpen(true)}
+              onClick={() => setModelPickerOpen(true)}
               className={`hidden md:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium border transition ${
                 configuredCount === 3
                   ? "bg-emerald-soft text-emerald border-emerald/20"
@@ -1213,6 +1215,7 @@ export function AuditWorkspace() {
       </footer>
 
       <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
+      <ModelPickerModal open={modelPickerOpen} onClose={() => setModelPickerOpen(false)} status={envStatus} />
     </div>
   );
 }
